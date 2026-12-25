@@ -114,7 +114,9 @@ final class AppModel {
         self.library.onInstalledModelsChanged = { [weak self] in
             self?.installedModelsChanged()
         }
-        self.bookshelf.isAudioInUse = { [weak self] url in self?.activeAudioURL == url }
+        self.bookshelf.isAudioInUse = { [weak self] url in
+            self?.activeAudioURL == url || self?.previousPlayback?.queue.current?.url == url
+        }
         self.bookshelf.listenEstimator = { [weak self] in self?.settings.listenEstimator ?? ListenEstimator() }
         self.bookshelf.missingModelID = { [weak self] voiceID in
             self?.requiredModelID(for: voiceID)
@@ -132,18 +134,22 @@ final class AppModel {
                 // the recording waits at its start rather than playing on
                 // from its last frame.
                 let heardAll = progressivePlayer.state == .catchingUp
+                let followed = queue.isEmpty && (progressivePlayer.state != .idle || section == .nowPlaying)
+                // A resumed generation can start several chapters into the book.
+                let timeline = progressivePlayer.timeline
+                let entry = timeline.index(at: progressivePlayer.currentTime).map { timeline.placed[$0] }
                 let handoff = progressivePlayer.handoff()
-                // Only a listener actually mid-narration needs handing off —
-                // otherwise nothing was following along, and switching the
-                // player over would silently steal whatever it already had
-                // loaded. A full player open on the narration, paused, has
-                // nothing loaded to steal and keeps its place.
-                let isShowingNarration = queue.current == nil && section == .nowPlaying
-                if handoff.wasPlaying || isShowingNarration, let book = bookshelf.book(id: run.bookID) {
+                if followed, let book = bookshelf.book(id: run.bookID) {
+                    var position = handoff.position
+                    if let entry, book.chapters.indices.contains(entry.chapterIndex),
+                       let start = book.chapters[entry.chapterIndex].startTime {
+                        position += start - (entry.start - entry.timing.start)
+                    }
                     play(
-                        tracks: book.narrationTracks, atPosition: heardAll ? 0 : handoff.position,
+                        tracks: book.narrationTracks, atPosition: heardAll ? 0 : position,
                         autoplay: handoff.wasPlaying && !heardAll
                     )
+                    saveListeningPosition()
                 }
             }
             createFlow.narrationFinished(run.bookID)
@@ -154,8 +160,10 @@ final class AppModel {
         self.bookshelf.onSegmentReady = { [weak self] bookID, chapterIndex, segment in
             self?.progressivePlayer.receive(bookID: bookID, chapterIndex: chapterIndex, segment: segment)
         }
-        self.bookshelf.onNarrationEnded = { [weak self] _ in
-            self?.progressivePlayer.stop()
+        self.bookshelf.onNarrationEnded = { [weak self] id in
+            guard let self, progressivePlayer.bookID == id else { return }
+            progressivePlayer.stop()
+            if queue.isEmpty { returnToPreviousPlayback() }
         }
         self.progressivePlayer.onChange = { [weak self] in
             self?.publishProgressiveNowPlaying()
@@ -625,6 +633,7 @@ final class AppModel {
     }
 
     func closePlayer() {
+        previousPlayback = nil
         stopPlayback()
     }
 
@@ -751,7 +760,44 @@ final class AppModel {
         isPlaying ? pause() : resume()
     }
 
+    // Switching is explicit. Keep the old queue intact, including its index,
+    // so an interrupted preparation can put it back without starting playback.
+    private var previousPlayback: (queue: PlaybackQueue, position: Double, book: BookRecord?)?
+    var previousPlaybackTitle: String? { previousPlayback?.queue.current?.title }
+
+    func togglePreparationAudio(for id: UUID) {
+        guard progressivePlayer.bookID == id, progressivePlayer.duration > 0 else { return }
+        if !queue.isEmpty {
+            if let audioPlayer, isPlaying { playbackPosition = audioPlayer.currentTime }
+            previousPlayback = (queue, playbackPosition, playbackBookSnapshot)
+            stopPlayback()
+        }
+        let wasPlaying = progressivePlayer.isPlaying
+        progressivePlayer.toggle()
+        if !wasPlaying && !progressivePlayer.isPlaying {
+            returnToPreviousPlayback()
+            generationState = .failed("Couldn’t start playback. Check the audio output and try again.")
+        }
+    }
+
+    func returnToPreviousPlayback() {
+        guard let previous = previousPlayback, let track = previous.queue.current else { return }
+        guard FileManager.default.fileExists(atPath: track.url.path) else {
+            previousPlayback = nil
+            return
+        }
+        saveListeningPosition()
+        previousPlayback = nil
+        queue = previous.queue
+        playbackBookSnapshot = previous.book
+        start(track, autoplay: false, position: previous.position)
+    }
+
     func toggleActivePlayback() {
+        if queue.isEmpty, progressivePlayer.bookID != nil {
+            progressivePlayer.toggle()
+            return
+        }
         guard audioPlayer != nil else {
             if let url = currentAudioURL { play(url: url) }
             return
@@ -1076,8 +1122,15 @@ final class AppModel {
     private func start(_ track: PlaybackTrack, secondsBeforeEnd: TimeInterval? = nil, autoplay: Bool = true, position: Double = 0) {
         do {
             let player = try AVAudioPlayer(contentsOf: track.url)
+            progressivePlayer.pause()
+            audioPlayer?.stop()
+            stopPlaybackTimer()
+            let playerID = ObjectIdentifier(player)
             let delegate = AudioPlaybackDelegate { [weak self] in
-                Task { @MainActor in self?.trackFinished() }
+                Task { @MainActor in
+                    guard let self, let active = self.audioPlayer, ObjectIdentifier(active) == playerID else { return }
+                    self.trackFinished()
+                }
             }
             audioDelegate = delegate
             player.delegate = delegate

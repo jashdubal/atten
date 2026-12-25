@@ -9,6 +9,17 @@ import XCTest
 /// being generated (P5).
 @MainActor
 final class ProgressivePlayerTests: XCTestCase {
+    func testMissingSegmentDoesNotAdvertisePlayback() throws {
+        let player = ProgressivePlayer()
+        let missing = try makeDirectory().appendingPathComponent("missing.wav")
+        player.receive(bookID: UUID(), chapterIndex: 0, segment: SegmentReady(
+            url: missing, timing: TimedSegment(index: 0, text: "First.", start: 0, duration: 1, words: [])
+        ))
+        XCTAssertNil(player.bookID)
+        XCTAssertEqual(player.duration, 0)
+        XCTAssertEqual(player.state, .idle)
+    }
+
     func testPlayIsPossibleAssoonAsTheFirstSegmentArrives() async throws {
         let player = ProgressivePlayer()
         let bookID = UUID()

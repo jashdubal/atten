@@ -83,11 +83,12 @@ final class ProgressivePlayer {
     /// Starts (or continues) following `bookID`. A segment for a different
     /// book means narration moved on; this player starts over for it.
     func receive(bookID: UUID, chapterIndex: Int, segment: SegmentReady) {
+        guard let file = try? AVAudioFile(forReading: segment.url), file.length > 0 else { return }
         if self.bookID != bookID {
             reset()
             self.bookID = bookID
         }
-        if format == nil, let file = try? AVAudioFile(forReading: segment.url) {
+        if format == nil {
             let fileFormat = file.processingFormat
             format = fileFormat
             engine.attach(node)
@@ -98,7 +99,7 @@ final class ProgressivePlayer {
         duration = timeline.duration
         let index = timeline.placed.count - 1
         lastScheduledIndex = index
-        scheduleSegment(at: index)
+        scheduleSegment(at: index, file: file)
         if state == .catchingUp {
             node.play()
             state = .playing
@@ -111,7 +112,14 @@ final class ProgressivePlayer {
     /// yet, or wherever a pause or a catch-up left off.
     func play() {
         guard bookID != nil, !timeline.placed.isEmpty, state != .playing else { return }
-        if !engine.isRunning { try? engine.start() }
+        if !engine.isRunning {
+            do { try engine.start() } catch { return }
+        }
+        if position >= duration {
+            state = .catchingUp
+            onChange?()
+            return
+        }
         node.play()
         state = .playing
         startPolling()
@@ -120,6 +128,7 @@ final class ProgressivePlayer {
 
     func pause() {
         guard state == .playing || state == .catchingUp else { return }
+        position = currentTime
         node.pause()
         state = .paused
         stopPolling()
@@ -170,7 +179,7 @@ final class ProgressivePlayer {
     /// ordinary `AVAudioPlayer` to pick up seamlessly once the assembled file
     /// exists.
     func handoff() -> (position: TimeInterval, wasPlaying: Bool) {
-        let result = (position, isPlaying)
+        let result = (currentTime, isPlaying)
         reset()
         return result
     }
@@ -182,8 +191,8 @@ final class ProgressivePlayer {
         reset()
     }
 
-    private func scheduleSegment(at index: Int) {
-        guard let file = try? AVAudioFile(forReading: timeline.placed[index].url) else { return }
+    private func scheduleSegment(at index: Int, file: AVAudioFile? = nil) {
+        guard let file = file ?? (try? AVAudioFile(forReading: timeline.placed[index].url)) else { return }
         node.scheduleFile(file, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             Task { @MainActor in self?.handleFinished(index: index) }
         }
