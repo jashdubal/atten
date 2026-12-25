@@ -85,9 +85,11 @@ struct SettingsView: View {
             .help("Sets PYTORCH_ENABLE_MPS_FALLBACK for the local Kokoro process")
         }
 
-        SettingsSection("Updates", footer: "Speech never uses the network; only this check does.") {
+        SettingsSection("Updates", footer: "GitHub receives your IP address and a request for Atten’s latest release. It keeps request data as needed for service and legal purposes, with no fixed expiry. Checks never send your books or audio.") {
             SettingsRow("Check GitHub for new versions at launch") {
-                SettingsSwitch(label: "Check GitHub for new versions at launch", isOn: $model.settings.checksForUpdates)
+                SettingsSwitch(label: "Check GitHub for new versions at launch", isOn: Binding(
+                    get: { model.settings.checksForUpdates }, set: { model.setLaunchUpdateChecks($0) }
+                ))
             }
             SettingsDivider()
             SettingsRow("Version") {
@@ -97,7 +99,7 @@ struct SettingsView: View {
                     if model.isCheckingForUpdate {
                         ProgressView().controlSize(.small)
                     }
-                    Button("Check for Updates") {
+                    Button("Check Once") {
                         Task { await model.checkForUpdate(manual: true) }
                     }
                     .buttonStyle(AttenSecondaryButtonStyle())
@@ -245,7 +247,7 @@ private struct SettingsPane<Content: View>: View {
 
 /// A titled card of rows, as a grouped form draws one but on the page's own
 /// column.
-private struct SettingsSection<Content: View>: View {
+struct SettingsSection<Content: View>: View {
     let title: String
     var footer: String?
     @ViewBuilder let content: Content
@@ -272,13 +274,13 @@ private struct SettingsSection<Content: View>: View {
                 Text(footer)
                     .attenText(.callout)
                     .foregroundStyle(AttenColor.text2)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 }
 
-private struct SettingsRow<Content: View>: View {
+struct SettingsRow<Content: View>: View {
     let label: String
     @ViewBuilder let content: Content
 
@@ -304,7 +306,7 @@ private struct SettingsDivider: View {
 }
 
 /// A switch whose label is the row it sits in.
-private struct SettingsSwitch: View {
+struct SettingsSwitch: View {
     let label: String
     @Binding var isOn: Bool
 

@@ -12,6 +12,26 @@ struct ModelsView: View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: AttenSpacing.lg) {
+                    SettingsSection("Model catalog", footer: "While enabled, each search sends your IP address, query, filters and model IDs to Hugging Face for results and sizes. Logs are kept as needed for service, security and legal purposes, with no fixed expiry.") {
+                        SettingsRow("Search Hugging Face this session") {
+                            SettingsSwitch(label: "Search Hugging Face this session", isOn: Binding(
+                                get: { library.catalogEnabled }, set: { library.setCatalogEnabled($0) }
+                            ))
+                        }
+                    }
+                    if let notice = library.deliveryNotice {
+                        SettingsSection("Model downloads", footer: notice) {
+                            SettingsRow("Allow downloads this session") {
+                                SettingsSwitch(label: "Allow downloads this session", isOn: Binding(
+                                    get: { library.downloadsEnabled }, set: { library.setDownloadsEnabled($0) }
+                                ))
+                            }
+                        }
+                    } else {
+                        Text("Downloads are paused until file delivery privacy terms are verified. Installed voices still work.")
+                            .attenText(.callout)
+                            .foregroundStyle(AttenColor.text2)
+                    }
                     header
                     statusArea
                     filters(library: $library)
@@ -32,6 +52,7 @@ struct ModelsView: View {
                                     isInstalled: library.isInstalled(hfModel.id),
                                     isBundled: hfModel.id == ModelStore.kokoroID,
                                     download: library.downloads[hfModel.id],
+                                    canDownload: library.downloadsEnabled,
                                     availableWidth: min(proxy.size.width, SettingsColumn.maxWidth),
                                     onDownload: { library.download(hfModel.id) },
                                     onPause: { library.pause(hfModel.id) },
@@ -73,7 +94,7 @@ struct ModelsView: View {
                 pendingDeletion = nil
             }
         } message: {
-            Text("The downloaded weights are removed from disk. You can download them again later.")
+            Text("The downloaded weights will be removed from disk. A new download may be unavailable.")
         }
     }
 
@@ -83,7 +104,7 @@ struct ModelsView: View {
 
     private var header: some View {
         HStack(spacing: AttenSpacing.sm) {
-            AttenSearchField(prompt: "Search Hugging Face", text: queryBinding)
+            AttenSearchField(prompt: library.catalogEnabled ? "Search Hugging Face" : "Filter local models", text: queryBinding)
                 .frame(maxWidth: 320)
             if library.isSearching {
                 ProgressView().controlSize(.small)
@@ -134,7 +155,7 @@ struct ModelsView: View {
                 Image(systemName: "arrow.clockwise")
             }
             .buttonStyle(AttenTertiaryButtonStyle())
-            .disabled(self.library.isSearching)
+            .disabled(!self.library.catalogEnabled || self.library.isSearching)
             .help("Refresh")
             .accessibilityLabel("Refresh")
         }
@@ -163,6 +184,7 @@ private struct ModelRow: View {
     let isInstalled: Bool
     let isBundled: Bool
     let download: ModelLibrary.DownloadState?
+    let canDownload: Bool
     let availableWidth: CGFloat
     let onDownload: () -> Void
     let onPause: () -> Void
@@ -209,6 +231,7 @@ private struct ModelRow: View {
 
             if let download {
                 ModelDownloadStatus(state: download, retry: onDownload)
+                    .disabled(!canDownload)
                     .padding(.leading, 48)
             }
         }
@@ -247,6 +270,7 @@ private struct ModelRow: View {
             cancelButton
         case .paused:
             Button("Resume", systemImage: "arrow.down.circle", action: onDownload)
+                    .disabled(!canDownload)
                 .buttonStyle(AttenSecondaryButtonStyle())
             cancelButton
         case .failed:
@@ -270,6 +294,7 @@ private struct ModelRow: View {
                 .accessibilityLabel("Delete \(model.id)")
             } else {
                 Button("Download", systemImage: "arrow.down.circle", action: onDownload)
+                    .disabled(!canDownload)
                     .buttonStyle(AttenSecondaryButtonStyle())
             }
         }

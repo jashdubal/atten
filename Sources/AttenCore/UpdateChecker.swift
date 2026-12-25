@@ -21,7 +21,7 @@ public enum UpdateChecker {
     public static func newerRelease(than currentVersion: String) async throws -> AppRelease? {
         var request = URLRequest(url: latestReleaseURL, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await MetadataSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         guard let release = parseRelease(data) else { return nil }
         return isVersion(release.version, newerThan: currentVersion) ? release : nil

@@ -331,10 +331,14 @@ public enum BackendRuntime {
     ) -> [String: String] {
         var values = base
         values["PYTHONUNBUFFERED"] = "1"
+        // Speech and model lookup must use local weights even in source builds.
+        values["HF_HUB_OFFLINE"] = "1"
+        values["UV_OFFLINE"] = "1"
+        values["TRANSFORMERS_OFFLINE"] = "1"
+        values["HF_HUB_DISABLE_TELEMETRY"] = "1"
         guard case let .bundled(_, modelRoot) = installation else { return values }
 
         values["ATTEN_MODEL_ROOT"] = modelRoot.path
-        values["HF_HUB_OFFLINE"] = "1"
         values["PYTHONNOUSERSITE"] = "1"
         values["PYTHONDONTWRITEBYTECODE"] = "1"
         values["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"

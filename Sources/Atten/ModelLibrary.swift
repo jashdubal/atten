@@ -37,6 +37,22 @@ final class ModelLibrary {
     var lastMessage: String?
     var cancelledMessage: String?
 
+    // Catalog access lasts for this session only. Text typed for local filtering
+    // must never be submitted when the user later switches to online search.
+    private(set) var catalogEnabled = false
+    func setCatalogEnabled(_ enabled: Bool) {
+        guard enabled != catalogEnabled else { return }
+        searchTask?.cancel()
+        isSearching = false
+        searchError = nil
+        catalogEnabled = false
+        query = ""
+        language = Self.allLanguages
+        discovered = []
+        catalogEnabled = enabled
+        if enabled { refresh() }
+    }
+
     var query = "" {
         didSet { if query != oldValue { scheduleSearch() } }
     }
@@ -56,7 +72,7 @@ final class ModelLibrary {
     @ObservationIgnored private let catalog: HuggingFaceCatalog
     @ObservationIgnored private let downloader: any ModelDownloading
     @ObservationIgnored private let sizeCache: ModelSizeCache
-    /// Pending downloads persist in the app settings so they resume on launch.
+    /// Pending downloads persist so they can be resumed explicitly.
     @ObservationIgnored var loadPendingDownloads: () -> Set<String> = { [] }
     @ObservationIgnored var savePendingDownloads: (Set<String>) -> Void = { _ in }
     @ObservationIgnored private var searchTask: Task<Void, Never>?
@@ -66,8 +82,10 @@ final class ModelLibrary {
         store: ModelStore = ModelStore(),
         catalog: HuggingFaceCatalog = HuggingFaceCatalog(),
         downloader: any ModelDownloading = ProcessModelDownloader(),
+        deliveryNotice: String? = nil,
         sizeCacheURL: URL
     ) {
+        self.deliveryNotice = deliveryNotice
         self.store = store
         self.catalog = catalog
         self.downloader = downloader
@@ -78,11 +96,11 @@ final class ModelLibrary {
 
     func start() {
         rescanInstalled()
-        scheduleSearch(immediately: true)
-        for modelID in loadPendingDownloads() where !store.isInstalled(modelID) {
-            download(modelID)
+        let pending = loadPendingDownloads().filter { !store.isInstalled($0) }
+        for id in pending where downloads[id] == nil {
+            downloads[id] = DownloadState(phase: .paused, progress: .init(status: "Paused"))
         }
-        savePendingDownloads(loadPendingDownloads().filter { !store.isInstalled($0) })
+        savePendingDownloads(pending)
     }
 
     func rescanInstalled() {
@@ -103,6 +121,11 @@ final class ModelLibrary {
 
     var visibleModels: [HFModel] {
         var models = discovered
+        // An incomplete repo may no longer be returned by the catalog.
+        for id in downloads.keys.sorted() where !models.contains(where: { $0.id == id }) && !isInstalled(id) {
+            models.append(HFModel(id: id, name: id, author: "", downloads: 0, likes: 0,
+                                  languageCodes: [], languages: "", byteCount: 0))
+        }
         // Installed models stay listed even when the Hub search no longer returns them.
         for model in installed where !models.contains(where: { $0.id == model.id }) {
             models.append(HFModel(
@@ -153,6 +176,7 @@ final class ModelLibrary {
     }
 
     private func scheduleSearch(immediately: Bool = false) {
+        guard catalogEnabled else { return }
         searchTask?.cancel()
         let query = self.query
         let language = self.language == Self.allLanguages ? nil : self.language
@@ -174,7 +198,9 @@ final class ModelLibrary {
                 if discovered.isEmpty { discovered = Self.fallbackModels }
             } else {
                 searchError = nil
-                discovered = await withCachedSizes(results)
+                let resolved = await withCachedSizes(results)
+                guard !Task.isCancelled else { return }
+                discovered = resolved
             }
             await resolveExactSizes()
         }
@@ -209,6 +235,7 @@ final class ModelLibrary {
                 return sizes
             }
             for (modelID, size) in sizes where size > 0 {
+                guard !Task.isCancelled else { return }
                 await sizeCache.store(size, for: modelID)
                 if let index = discovered.firstIndex(where: { $0.id == modelID }) {
                     discovered[index].byteCount = size
@@ -223,7 +250,19 @@ final class ModelLibrary {
         installed.contains { $0.id.caseInsensitiveCompare(modelID) == .orderedSame }
     }
 
+    // File delivery can use third-party hosts. Keep transfers unavailable until
+    // their retention terms have been verified. A catalog query grants no download.
+    private(set) var downloadsEnabled = false
+    let deliveryNotice: String?
+    func setDownloadsEnabled(_ enabled: Bool) {
+        downloadsEnabled = enabled && deliveryNotice != nil
+        if !downloadsEnabled {
+            for id in Array(downloads.keys) { pause(id) }
+        }
+    }
+
     func download(_ modelID: String) {
+        guard downloadsEnabled else { return }
         guard downloads[modelID]?.phase != .downloading, !isInstalled(modelID) else { return }
 
         lastMessage = nil
@@ -251,6 +290,7 @@ final class ModelLibrary {
         downloadTasks[modelID] = Task {
             // A quick pause → resume must not overlap two writers on the same files.
             await pausedRun?.value
+            guard downloadsEnabled, isCurrent(modelID, attempt), !Task.isCancelled else { return }
             do {
                 try await downloader.download(modelID) { update in
                     Task { @MainActor in
@@ -278,6 +318,7 @@ final class ModelLibrary {
     /// Stops the backend process; its `.part` files let `download` resume later.
     func pause(_ modelID: String) {
         guard downloads[modelID]?.phase == .downloading else { return }
+        downloadTasks[modelID]?.cancel()
         downloader.stop(modelID)
         downloads[modelID]?.phase = .paused
         downloads[modelID]?.progress.status = "Paused. Resume picks up where it stopped."

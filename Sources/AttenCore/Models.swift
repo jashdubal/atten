@@ -233,12 +233,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var selectedVoiceID: String
     public var favoriteVoiceIDs: Set<String>
     public var useMPS: Bool
-    /// Downloads that were running or paused, resumed on the next launch.
+    /// Incomplete downloads, restored paused until explicitly resumed.
     public var pendingDownloadModelIDs: Set<String>
-    /// Whether Atten contacts GitHub at launch to look for a newer release.
-    /// Turning this off keeps a working installation on its current version
-    /// indefinitely, with no network use at all.
-    public var checksForUpdates: Bool
+    // The old checksForUpdates key defaulted to true and proves no user choice.
+    private var allowsGitHubLaunchCheck: Bool
+    public var checksForUpdates: Bool {
+        // Keep the old key in sync so an explicit off survives a downgrade.
+        didSet { allowsGitHubLaunchCheck = checksForUpdates }
+    }
     /// How fast narration is played back. Separate from `defaultSpeed`, which
     /// is how fast the voice is generated: one is undoable and one is not.
     public var playbackRate: Double
@@ -267,7 +269,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         favoriteVoiceIDs: Set<String> = ["af_heart", "af_bella", "bf_emma"],
         useMPS: Bool = true,
         pendingDownloadModelIDs: Set<String> = [],
-        checksForUpdates: Bool = true,
+        checksForUpdates: Bool = false,
         playbackRate: Double = 1.0,
         readerViewMode: ReaderViewMode = .page,
         readerJustifiesText: Bool = true,
@@ -285,6 +287,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.useMPS = useMPS
         self.pendingDownloadModelIDs = pendingDownloadModelIDs
         self.checksForUpdates = checksForUpdates
+        self.allowsGitHubLaunchCheck = checksForUpdates
         self.playbackRate = playbackRate
         self.readerViewMode = readerViewMode
         self.readerJustifiesText = readerJustifiesText
@@ -322,7 +325,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
             Set<String>.self,
             forKey: .pendingDownloadModelIDs
         ) ?? []
-        checksForUpdates = try container.decodeIfPresent(Bool.self, forKey: .checksForUpdates) ?? true
+        let consent = (try? container.decode(Bool.self, forKey: .allowsGitHubLaunchCheck)) == true
+        let enabled = (try? container.decode(Bool.self, forKey: .checksForUpdates)) == true
+        checksForUpdates = consent && enabled
+        allowsGitHubLaunchCheck = consent && enabled
         // Clamped rather than trusted: a rate of zero would look like a player
         // that has silently stopped.
         playbackRate = (try container.decodeIfPresent(Double.self, forKey: .playbackRate))

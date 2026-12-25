@@ -136,7 +136,13 @@ struct VoiceModelDownloadButton: View {
     }
 
     @ViewBuilder private func action(_ title: String, systemImage: String, help: String) -> some View {
-        if isCompact {
+        if !library.downloadsEnabled {
+            Label("Downloads paused", systemImage: "pause.circle")
+                .labelStyle(.iconOnly)
+                .foregroundStyle(AttenColor.text2)
+                .help("Downloads paused. See Settings → Models.")
+                .accessibilityLabel("Downloads paused. See Settings, Models.")
+        } else if isCompact {
             Button { library.download(modelID) } label: { Image(systemName: systemImage) }
                 .buttonStyle(AttenSecondaryButtonStyle())
                 .help(help)
