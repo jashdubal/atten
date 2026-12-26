@@ -142,7 +142,7 @@ final class PreparationTests: XCTestCase {
         try await finish(model.bookshelf)
         let ready = try XCTUnwrap(model.bookshelf.book(id: book.id))
         model.listen(to: ready)
-        model.newDraft()
+        await model.newDraft()
         XCTAssertEqual(model.activeAudioURL, ready.audioURL)
         model.draftText = "A new narration"
         model.generate()

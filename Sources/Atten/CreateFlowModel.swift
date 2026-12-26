@@ -215,26 +215,7 @@ final class CreateFlowModel {
                     : document.chapters.map(\.text).joined(separator: "\n\n")
                 guard state == .empty || state == .editing else { return }
                 if !trimmedText.isEmpty {
-                    guard let app else { return }
-                    saveNow()
-                    guard isSaved, let savedID = draftID else { return }
-                    let revision = editRevision
-                    isSaved = false
-                    // The source file is written synchronously, but its Library entry
-                    // must also be durable before we let go of the editor contents.
-                    do {
-                        try await app.bookshelf.waitForLibrarySave()
-                    } catch {
-                        guard draftID == savedID, state == .editing, editRevision == revision else { return }
-                        errorMessage = "Your draft could not be saved: \(error.localizedDescription)"
-                        return
-                    }
-                    // Even a later autosave could have finished during the wait.
-                    guard draftID == savedID, state == .editing else { return }
-                    guard editRevision == revision else {
-                        errorMessage = "The draft changed while saving. Import the document again."
-                        return
-                    }
+                    guard await saveBeforeReplacing() else { return }
                     detach()
                 }
                 title = document.title
@@ -265,6 +246,34 @@ final class CreateFlowModel {
     }
 
     // MARK: - Saving
+
+    /// Both Import and New replace the editor. Do not rely on the delayed
+    /// autosave, which resetting the editor cancels.
+    func saveBeforeReplacing() async -> Bool {
+        guard state == .editing, !trimmedText.isEmpty else { return true }
+        guard let app else { return false }
+        saveNow()
+        guard isSaved, let savedID = draftID else { return false }
+        let revision = editRevision
+        isSaved = false
+        // The source file is written synchronously, but its Library entry
+        // must also be durable before we let go of the editor contents.
+        do {
+            try await app.bookshelf.waitForLibrarySave()
+        } catch {
+            if draftID == savedID, state == .editing, editRevision == revision {
+                errorMessage = "Your draft could not be saved: \(error.localizedDescription)"
+            }
+            return false
+        }
+        // Even a later autosave could have finished during the wait.
+        guard draftID == savedID, state == .editing else { return false }
+        guard editRevision == revision else {
+            errorMessage = "The draft changed while saving. Try again."
+            return false
+        }
+        return true
+    }
 
     func scheduleSave() {
         editRevision &+= 1
