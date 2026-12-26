@@ -169,7 +169,9 @@ struct LibraryView: View {
                 }
             }
         }
-        .background(AttenBackdrop())
+        .background {
+            if isFirstLibrary { AttenBackdrop() } else { AttenColor.bg }
+        }
         .overlay {
             if isTargeted {
                 RoundedRectangle(cornerRadius: AttenRadius.card)
@@ -198,12 +200,15 @@ struct LibraryView: View {
     /// under `isOffscreenRender` without duplicating everything inside it.
     private func shelfContent(availableWidth: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: AttenSpacing.lg) {
-            if isFirstLibrary { pageHeader } else { header }
+            if isFirstLibrary { pageHeader }
             LibraryStatusArea(shelf: shelf)
             if query.isEmpty, selectedFilter == .all,
                let book = continueBook {
-                ContinueListeningHero(model: model, book: book)
+                ContinueListeningHero(model: model, book: book, width: min(availableWidth, 1440) - 56)
+                    .id(book.id)
+                    .padding(.bottom, AttenSpacing.md)
             }
+            if !isFirstLibrary { header }
             if !shelf.books.isEmpty || !model.projects.isEmpty {
                 searchAndFilters
             }
@@ -254,12 +259,15 @@ struct LibraryView: View {
     }
 
     private var continueBook: BookRecord? {
-        model.playingBook ?? shelf.books.filter { $0.lastListenedAt != nil }
-            .max { ($0.lastListenedAt ?? .distantPast) < ($1.lastListenedAt ?? .distantPast) }
+        ListeningSelection.book(in: shelf.books, playing: model.playingBook,
+                                activeURL: model.activeAudioURL, isPlaying: model.isPlaying)
     }
 
     private var pageHeader: some View {
-        Text("Library").font(AttenTypography.title2)
+        Text("Library")
+            .font(isFirstLibrary ? AttenTypography.title2 : AttenTypography.title1)
+            .tracking(isFirstLibrary ? 0 : -0.8)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var addBookButton: some View {
@@ -288,24 +296,31 @@ struct LibraryView: View {
         } label: {
             Label("New", systemImage: "plus")
         }
-        .buttonStyle(AttenPrimaryButtonStyle())
+        .buttonStyle(AttenSecondaryButtonStyle())
         .help("New (⌘N)")
         .fixedSize()
     }
 
     private var searchAndFilters: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            searchField
-            Rectangle().fill(AttenColor.border).frame(height: 1)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 20) {
-                    filterPicker
-                    Spacer(minLength: 16)
-                    displayControls
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    filterPicker
-                    HStack { Spacer(); displayControls }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: AttenSpacing.md) {
+                filterPicker.fixedSize()
+                Spacer(minLength: 0)
+                searchField.frame(minWidth: 180, maxWidth: 300)
+                displayControls.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: AttenSpacing.sm) {
+                searchField
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        filterPicker.fixedSize()
+                        Spacer()
+                        displayControls.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: AttenSpacing.sm) {
+                        filterPicker
+                        displayControls
+                    }
                 }
             }
         }
@@ -317,7 +332,7 @@ struct LibraryView: View {
                 Button { selectedFilter = filter } label: {
                     Text(filter.title)
                         .font(AttenTypography.callout)
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 10)
                         .frame(height: 32)
                 }
                 .buttonStyle(AttenTertiaryButtonStyle(isSelected: selectedFilter == filter))
@@ -406,7 +421,7 @@ struct LibraryView: View {
                 // line are taller than one with neither, so the shorter
                 // covers above them would drift down instead of lining up.
                 columns: [GridItem(
-                    .adaptive(minimum: availableWidth >= 1100 ? 210 : 170, maximum: 260),
+                    .adaptive(minimum: availableWidth >= 1100 ? 228 : 170, maximum: 290),
                     spacing: 20,
                     alignment: .top
                 )],
@@ -593,15 +608,15 @@ private struct BookCard: View {
                             .foregroundStyle(AttenColor.textPrimary)
                             .lineLimit(2)
                         // A cover with no art of its own already prints this
-                        // same fallback on its face (`GeneratedCover`'s
-                        // `sourceLabel`) — repeating it here would just be the
+                        // same fallback on its face (the jacket’s
+                        // source label) — repeating it here would just be the
                         // format name twice for a book with no author.
                         if let author = book.author {
                             Text(author)
                                 .font(AttenTypography.callout)
                                 .foregroundStyle(AttenColor.textSecondary)
                                 .lineLimit(1)
-                        } else if cover != nil {
+                        } else if cover != nil || isList {
                             Text(book.format.displayName)
                                 .font(AttenTypography.callout)
                                 .foregroundStyle(AttenColor.textSecondary)
@@ -618,10 +633,11 @@ private struct BookCard: View {
                             .foregroundStyle(AttenColor.textSecondary)
                     }
                     }
-                        .frame(maxWidth: isList ? 360 : nil)
+                        .frame(maxWidth: isList ? 360 : nil, alignment: .leading)
                         .accessibilityHidden(true)
                 }
-                .padding(.trailing, isList ? 40 : 0)
+                .padding(.trailing, 34)
+                .alignmentGuide(VerticalAlignment(CardCaption.self)) { $0[.top] }
             }
             .multilineTextAlignment(.leading)
             .contentShape(Rectangle())
@@ -633,7 +649,7 @@ private struct BookCard: View {
                 + (book.sourceExists ? "" : ", source file unavailable")
         )
         .accessibilityHint("Open this book")
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: Alignment(horizontal: .trailing, vertical: VerticalAlignment(CardCaption.self))) {
             Menu {
                 Button("Open", systemImage: "book", action: open)
                 Button("Read", systemImage: "text.alignleft", action: read)
@@ -653,9 +669,6 @@ private struct BookCard: View {
             .menuIndicator(.hidden)
             .tint(AttenColor.text1)
             .fixedSize()
-            .background(cover != nil && !isList ? AttenColor.surface.opacity(0.92) : .clear,
-                        in: RoundedRectangle(cornerRadius: 4))
-            .padding(8)
             .accessibilityLabel("Actions for \(book.title)")
         }
         .overlay {
@@ -667,6 +680,25 @@ private struct BookCard: View {
             }
         }
         .animation(AttenMotion.animation(AttenMotion.state, reduceMotion: reduceMotion), value: isHighlighted)
+    }
+
+    // Keep the menu outside the open button and clear of both the artwork and title.
+    private enum CardCaption: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[.top] }
+    }
+
+    private struct ShelfFrame: ViewModifier {
+        let hasCover: Bool
+        let dominantColor: OKLCHColor?
+
+        @ViewBuilder func body(content: Content) -> some View {
+            if hasCover {
+                content.attenCoverFrame(tint: dominantColor ?? OKLCHColor(lightness: 0.2, chroma: 0, hue: 0))
+            } else {
+                let frame = RoundedRectangle(cornerRadius: AttenRadius.cover, style: .continuous)
+                content.clipShape(frame).overlay(frame.strokeBorder(AttenColor.hairline, lineWidth: 0.5))
+            }
+        }
     }
 
     private var jacket: some View {
@@ -681,17 +713,16 @@ private struct BookCard: View {
                             .frame(width: geometry.size.width, height: geometry.size.height)
                             .clipped()
                     } else {
-                        GeneratedCover(
+                        LibraryJacket(
                             title: book.title,
-                            contentHash: libraryItem.coverSeedKey,
-                            sourceLabel: book.author ?? book.format.displayName,
-                            state: libraryItem.state,
+                            seed: libraryItem.coverSeedKey,
+                            source: book.author ?? book.format.displayName,
                             isPlaying: isPlaying
                         )
                     }
                 }
             }
-            .attenCoverFrame(tint: dominantColor ?? OKLCHColor(lightness: 0.6, chroma: 0.1, hue: CoverSeed.cached(contentHash: libraryItem.coverSeedKey).hue))
+            .modifier(ShelfFrame(hasCover: cover != nil, dominantColor: dominantColor))
             .attenMatchedCover(book.id)
             .overlay(alignment: .bottomTrailing) {
                 if !book.sourceExists {

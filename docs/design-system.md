@@ -165,3 +165,16 @@ serif, for prose someone reads rather than scans). Apply a step with
 - No dashed drop zones.
 - No duplicated information on one screen.
 - No layout animation — only transform, opacity and blur.
+
+## Populated Mac Library
+
+Keep the shelf neutral so imported artwork and playback state stand out.
+Use the paper and ink pair for the resume panel, reversing the contour
+print with the window appearance. Reserve the panel for an active book
+or an unfinished recording with history. Keep search and filters together
+and move controls to another line when space runs out.
+
+Use the book's artwork first. On the shelf, missing artwork gets a stable
+grayscale print with a native title. Hide the printed title at thumbnail
+sizes and keep the accessible book name in the caption. The action menu
+belongs beside that caption so it never covers a title or a warning.

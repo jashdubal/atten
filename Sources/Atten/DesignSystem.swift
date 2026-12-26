@@ -13,6 +13,8 @@ import SwiftUI
 /// `signalInk`. The older names below them are what the screens were written
 /// against, and resolve to those roles until each screen is moved over.
 enum AttenColor {
+    static let printInk = Color(white: 0.035)
+    static let printPaper = Color(white: 0.975)
     static var bg: Color { palette.bg.color }
     static var surface1: Color { palette.surface1.color }
     static var glass: Color { palette.glass.color }
