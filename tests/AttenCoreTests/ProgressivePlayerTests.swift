@@ -9,6 +9,90 @@ import XCTest
 /// being generated (P5).
 @MainActor
 final class ProgressivePlayerTests: XCTestCase {
+    func testOnlyABoundedWindowOfFilesIsScheduled() async throws {
+        let directory = try makeDirectory()
+        let player = ProgressivePlayer()
+        let book = UUID()
+        defer { player.stop() }
+        let file = try ListeningTests.silentAudio(seconds: 0.1, in: directory)
+        let count = 3 * ProgressivePlayer.lookahead
+        for i in 0..<count {
+            let timing = TimedSegment(index: i, text: "Words.", start: Double(i) / 10, duration: 0.1, words: [])
+            player.receive(bookID: book, chapterIndex: 0, segment: SegmentReady(url: file, timing: timing))
+        }
+        XCTAssertEqual(player.scheduledFileCount, 0)
+        player.play()
+        XCTAssertEqual(player.scheduledFileCount, ProgressivePlayer.lookahead)
+        player.pause()
+        player.seek(to: 0.2)
+        XCTAssertEqual(player.scheduledFileCount, ProgressivePlayer.lookahead)
+
+        // The first window is already scheduled. The rest must come from
+        // the correct offset in the consolidated chapter, without a repeat.
+        let chapter = try ListeningTests.silentAudio(seconds: Double(count) / 10, in: directory)
+        player.checkpoint(bookID: book, chapter: 0, file: chapter)
+        try FileManager.default.removeItem(at: file)
+        player.play()
+        let deadline = ContinuousClock.now + .seconds(6)
+        while player.state == .playing, ContinuousClock.now < deadline {
+            XCTAssertLessThanOrEqual(player.scheduledFileCount, ProgressivePlayer.lookahead)
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(player.state, .catchingUp)
+        XCTAssertEqual(player.scheduledFileCount, 0)
+        XCTAssertEqual(player.position, Double(count) / 10, accuracy: 0.001)
+    }
+
+    func testAMissingRefillPausesAtTheGapAndCanResume() async throws {
+        let directory = try makeDirectory()
+        let player = ProgressivePlayer()
+        let book = UUID()
+        defer { player.stop() }
+        let file = try ListeningTests.silentAudio(seconds: 0.1, in: directory)
+        let missing = directory.appendingPathComponent("restore.wav")
+        try FileManager.default.copyItem(at: file, to: missing)
+        let window = ProgressivePlayer.lookahead
+        for i in 0..<(3 * window) {
+            let timing = TimedSegment(index: i, text: "A sentence.", start: Double(i) / 10, duration: 0.1, words: [])
+            let segment = SegmentReady(url: i == window ? missing : file, timing: timing)
+            player.receive(bookID: book, chapterIndex: 0, segment: segment)
+        }
+        try FileManager.default.removeItem(at: missing)
+        player.play()
+        let deadline = ContinuousClock.now + .seconds(8)
+        while player.state == .playing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(player.state, .paused)
+        XCTAssertEqual(player.position, Double(window) / 10, accuracy: 0.001)
+        try FileManager.default.copyItem(at: file, to: missing)
+        player.play()
+        XCTAssertEqual(player.state, .playing)
+        while player.state == .playing, ContinuousClock.now < deadline {
+            XCTAssertLessThanOrEqual(player.scheduledFileCount, window)
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(player.state, .catchingUp)
+        XCTAssertEqual(player.scheduledFileCount, 0)
+    }
+
+    func testTruncatedCheckpointCannotMarkAnEntireChapterAsHeard() throws {
+        let directory = try makeDirectory()
+        let player = ProgressivePlayer()
+        let book = UUID()
+        defer { player.stop() }
+        let file = try ListeningTests.silentAudio(seconds: 0.1, in: directory)
+        for i in 0..<2 {
+            let timing = TimedSegment(index: i, text: "Words.", start: Double(i) / 10, duration: 0.1, words: [])
+            player.receive(bookID: book, chapterIndex: 0, segment: SegmentReady(url: file, timing: timing))
+        }
+        player.checkpoint(bookID: book, chapter: 0, file: file)
+        player.play()
+        XCTAssertEqual(player.state, .paused)
+        XCTAssertEqual(player.position, 0)
+        XCTAssertEqual(player.scheduledFileCount, 0)
+    }
+
     func testMissingSegmentDoesNotAdvertisePlayback() throws {
         let player = ProgressivePlayer()
         let missing = try makeDirectory().appendingPathComponent("missing.wav")
