@@ -82,9 +82,7 @@ final class ProgressiveReadAlongTests: XCTestCase {
         XCTAssertNil(model.progressivePlayer.bookID)
     }
 
-    /// Away from the full player, a paused narration still lets go without
-    /// loading anything, as before.
-    func testHandoffAwayFromTheFullPlayerLeavesAPausedListenerAlone() async throws {
+    func testHandoffAwayFromTheFullPlayerLeavesAnUnstartedNarrationAlone() async throws {
         let (model, directory) = try makeModel()
         let book = try await shelve(in: model, directory: directory, withAudio: true)
         try narrate(model, book: book, directory: directory)
@@ -122,6 +120,93 @@ final class ProgressiveReadAlongTests: XCTestCase {
         XCTAssertEqual(session.source, .queue(track: book.id))
         XCTAssertEqual(session.position, 0)
         XCTAssertFalse(session.isPlaying)
+    }
+
+    func testExplicitSwitchAndInterruptionRestoreThePreviousQueuePaused() async throws {
+        for autoplay in [false, true] {
+            let (model, directory) = try makeModel()
+            defer { model.prepareForTermination() }
+            let book = try await shelve(in: model, directory: directory)
+            let tracks = try ["First", "Second"].map {
+                PlaybackTrack(url: try ListeningTests.silentAudio(seconds: 8, in: directory), title: $0)
+            }
+            model.play(tracks: tracks, startingAt: 1, atPosition: 2, autoplay: autoplay)
+            let original = model.queue
+            try narrate(model, book: book, directory: directory)
+            model.togglePreparationAudio(for: UUID())
+            XCTAssertEqual(model.queue, original)
+            XCTAssertEqual(model.isPlaying, autoplay)
+            XCTAssertFalse(model.progressivePlayer.isPlaying)
+
+            model.togglePreparationAudio(for: book.id)
+            XCTAssertTrue(model.queue.isEmpty)
+            XCTAssertFalse(model.isPlaying)
+            XCTAssertTrue(model.progressivePlayer.isPlaying)
+            XCTAssertEqual(ReadAlongSession(model: model).title, book.title)
+            XCTAssertEqual(model.previousPlaybackTitle, "Second")
+            model.toggleActivePlayback()
+            XCTAssertEqual(model.progressivePlayer.state, .paused)
+            model.bookshelf.onNarrationEnded?(book.id)
+            XCTAssertEqual(model.queue, original)
+            XCTAssertEqual(model.playbackPosition, 2, accuracy: 0.3)
+            XCTAssertFalse(model.isPlaying)
+            XCTAssertNil(model.previousPlaybackTitle)
+        }
+    }
+
+    func testReopeningThePreviousTitleDiscardsItsStaleReturnPosition() async throws {
+        let (model, directory) = try makeModel()
+        defer { model.prepareForTermination() }
+        let book = try await shelve(in: model, directory: directory, withAudio: true)
+        model.play(tracks: book.narrationTracks, atPosition: 1, autoplay: false)
+        try narrate(model, book: book, directory: directory)
+        model.togglePreparationAudio(for: book.id)
+        XCTAssertNotNil(model.previousPlaybackTitle)
+        model.listen(to: book)
+        model.pause()
+        model.seek(to: 4)
+        XCTAssertNil(model.previousPlaybackTitle)
+        model.returnToPreviousPlayback()
+        XCTAssertEqual(model.playbackPosition, 4, accuracy: 0.01)
+    }
+
+    func testReturningToExistingAudioPreventsAnUnrequestedHandoff() async throws {
+        let (model, directory) = try makeModel()
+        defer { model.prepareForTermination() }
+        let book = try await shelve(in: model, directory: directory, withAudio: true)
+        model.play(tracks: book.narrationTracks, atPosition: 1, autoplay: false)
+        try narrate(model, book: book, directory: directory)
+        model.togglePreparationAudio(for: book.id)
+        model.returnToPreviousPlayback()
+        XCTAssertFalse(model.progressivePlayer.isPlaying)
+        model.bookshelf.onNarrationFinished?(.init(
+            bookID: book.id, voiceID: book.voiceID, words: 10, audioSeconds: 6, wallSeconds: 2
+        ))
+        XCTAssertEqual(model.playbackPosition, 1, accuracy: 0.01)
+        XCTAssertFalse(model.isPlaying)
+    }
+
+    func testPausedChapterTwoHandoffPersistsItsOffsetOutsideThePlayer() async throws {
+        let (model, directory) = try makeModel()
+        defer { model.prepareForTermination() }
+        let book = try await shelve(in: model, directory: directory, withAudio: true)
+        model.section = .library
+        let url = try ListeningTests.silentAudio(seconds: 2, in: directory)
+        model.progressivePlayer.receive(bookID: book.id, chapterIndex: 1, segment: SegmentReady(
+            url: url, timing: TimedSegment(index: 0, text: chapterTwo, start: 0, duration: 2, words: [])
+        ))
+        model.togglePreparationAudio(for: book.id)
+        model.toggleActivePlayback()
+        model.progressivePlayer.seek(to: 0.5)
+        model.bookshelf.onNarrationFinished?(.init(
+            bookID: book.id, voiceID: book.voiceID, words: 4, audioSeconds: 2, wallSeconds: 1
+        ))
+        XCTAssertEqual(model.playbackPosition, 4.5, accuracy: 0.01)
+        XCTAssertFalse(model.isPlaying)
+        try await model.bookshelf.flushPersistence()
+        await model.bookshelf.load()
+        let restored = try XCTUnwrap(model.bookshelf.book(id: book.id))
+        XCTAssertEqual(restored.listeningPosition, 4.5, accuracy: 0.01)
     }
 
     // MARK: - Scrubber and chapters

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -20,6 +21,7 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherTimer playbackTimer = new();
     private readonly AccessibilitySettings accessibilitySettings = new();
     private readonly UISettings uiSettings = new();
+    private readonly bool tracksHighContrast;
     private bool isUserSeeking;
 
     /// The player, made on first use. Everything the window listens to it for
@@ -46,7 +48,16 @@ public sealed partial class MainWindow : Window
 
         Title = "Atten";
         Root.ActualThemeChanged += OnActualThemeChanged;
-        accessibilitySettings.HighContrastChanged += OnHighContrastChanged;
+        try
+        {
+            accessibilitySettings.HighContrastChanged += OnHighContrastChanged;
+            tracksHighContrast = true;
+        }
+        catch (COMException error) when (error.HResult == unchecked((int)0x80070490))
+        {
+            // Without reliable contrast updates, leave caption colors to Windows.
+            Diagnostics.Log("High contrast notifications unavailable. Using system title bar colors.");
+        }
 
         // A minimum effective size keeps the two supported Studio panes
         // usable when Windows is scaled to 150% or 200%. The app remains
@@ -133,7 +144,7 @@ public sealed partial class MainWindow : Window
 
     private void ApplyTitleBarAppearance()
     {
-        if (!Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported())
+        if (!tracksHighContrast || !Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported())
         {
             return;
         }
