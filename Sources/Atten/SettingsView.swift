@@ -24,17 +24,21 @@ struct SettingsView: View {
         // leading edge.
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: AttenSpacing.md) {
-                Text("Settings").font(AttenTypography.title2)
+                Text("Settings")
+                    .attenText(.title1)
+                    .accessibilityAddTraits(.isHeader)
                 Picker("Settings", selection: $model.settingsTab) {
                     ForEach(SettingsTab.allCases) { Text($0.title).tag($0.rawValue) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .fixedSize()
+                .controlSize(.large)
             }
+            .frame(maxWidth: SettingsColumn.maxWidth, alignment: .leading)
             .padding(.horizontal, SettingsColumn.gutter)
+            .frame(maxWidth: .infinity)
             .padding(.top, AttenSpacing.lg)
-            .padding(.bottom, AttenSpacing.md)
+            .padding(.bottom, AttenSpacing.lg)
 
             switch tab {
             case .general: SettingsPane { generalSections }
@@ -47,7 +51,7 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(AttenColor.appBackground)
-        .tint(AttenColor.signal)
+        .tint(AttenColor.text1)
         .font(AttenTypography.body)
         .foregroundStyle(AttenColor.textPrimary)
         .preferredColorScheme(preferredColorScheme)
@@ -75,7 +79,7 @@ struct SettingsView: View {
                         : "exclamationmark.triangle.fill"
                 )
                 .foregroundStyle(
-                    model.backendIsAvailable ? AttenColor.success : AttenColor.destructive
+                    model.backendIsAvailable ? AttenColor.text1 : AttenColor.destructive
                 )
             }
             SettingsDivider()
@@ -161,6 +165,7 @@ struct SettingsView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(maxWidth: 290, alignment: .trailing)
+                        .help(model.settings.outputDirectory)
                     Button("Choose…") { model.chooseOutputDirectory() }
                         .buttonStyle(AttenSecondaryButtonStyle())
                     Button("Show in Finder") { model.openSaveFolder() }
@@ -231,19 +236,19 @@ private struct SettingsPane<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: AttenSpacing.lg) {
+            VStack(alignment: .leading, spacing: AttenSpacing.xl) {
                 content
             }
             .frame(maxWidth: SettingsColumn.maxWidth, alignment: .leading)
             .padding(.horizontal, SettingsColumn.gutter)
             .padding(.top, AttenSpacing.xs)
             .attenScrollPadding()
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
     }
 }
 
-/// A titled card of rows, as a grouped form draws one but on the page's own
+/// A heading and its ruled rows align to the leading edge of the page
 /// column.
 private struct SettingsSection<Content: View>: View {
     let title: String
@@ -257,22 +262,20 @@ private struct SettingsSection<Content: View>: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: AttenRadius.card, style: .continuous)
         VStack(alignment: .leading, spacing: AttenSpacing.xs) {
             Text(title)
                 .attenText(.label)
-                .foregroundStyle(AttenColor.text3)
+                .foregroundStyle(AttenColor.text2)
+                .accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 0) {
+                SettingsDivider()
                 content
             }
-            .padding(.horizontal, AttenSpacing.md)
-            .background(AttenColor.surface1, in: shape)
-            .overlay { shape.strokeBorder(AttenColor.hairline, lineWidth: 1) }
             if let footer {
                 Text(footer)
                     .attenText(.callout)
                     .foregroundStyle(AttenColor.text2)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -293,7 +296,7 @@ private struct SettingsRow<Content: View>: View {
             Spacer(minLength: 0)
             content
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: AttenSpacing.xxl)
     }
 }
 
@@ -314,9 +317,7 @@ private struct SettingsSwitch: View {
     }
 }
 
-/// The system switch's off track nearly vanishes on a light card, so Atten
-/// draws its own: off is a `text3` track, which holds 3:1 against the card in
-/// both appearances, and on is `signal`, a selected control.
+/// Thumb position and track contrast both distinguish the two states.
 private struct AttenSwitchStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         AttenSwitch(configuration: configuration)
@@ -332,11 +333,11 @@ private struct AttenSwitch: View {
         let isOn = configuration.isOn
         Button { configuration.isOn.toggle() } label: {
             Capsule()
-                .fill(isOn ? AttenColor.signal : AttenColor.text3)
+                .fill(isOn ? AttenColor.text1 : AttenColor.text3)
                 .frame(width: 32, height: 18)
                 .overlay(alignment: .leading) {
                     Circle()
-                        .fill(AttenColor.surface1)
+                        .fill(AttenColor.bg)
                         .frame(width: 14, height: 14)
                         .offset(x: isOn ? 16 : 2)
                 }
@@ -357,8 +358,9 @@ private struct ShortcutRow: View {
     var body: some View {
         SettingsRow(action) {
             Text(keys)
-                .font(AttenTypography.label)
-                .foregroundStyle(AttenColor.textSecondary)
+                .font(AttenTypography.callout.monospaced())
+                .foregroundStyle(AttenColor.text1)
+                .frame(minWidth: AttenSpacing.xl)
                 .padding(.horizontal, AttenSpacing.xs)
                 .padding(.vertical, AttenSpacing.xxs)
                 .background(AttenColor.surfaceMuted)
