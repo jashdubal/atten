@@ -10,13 +10,13 @@ permissions:
 
 jobs:
   test:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Select Xcode 16
+      - name: Select Xcode 16.2
         run: |
-          XCODE="$(ls -d /Applications/Xcode_16*.app | tail -1)"
-          sudo xcode-select -s "$XCODE/Contents/Developer"
+          sudo xcode-select -s /Applications/Xcode_16.2.app/Contents/Developer
+          xcodebuild -version
           swift --version
       - uses: astral-sh/setup-uv@v6
         with:
