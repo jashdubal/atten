@@ -135,7 +135,7 @@ struct ReadAlongView: View {
         }
         .frame(maxWidth: 680)
         .padding(.horizontal, AttenSpacing.xl)
-        .padding(.bottom, AttenSpacing.xxl + AttenSpacing.md)
+        .attenScrollPadding()
         .frame(maxWidth: .infinity)
         .background {
             GeometryReader { proxy in
