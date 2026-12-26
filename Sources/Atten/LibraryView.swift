@@ -687,6 +687,20 @@ private struct BookCard: View {
         static func defaultValue(in context: ViewDimensions) -> CGFloat { context[.top] }
     }
 
+    private struct ShelfFrame: ViewModifier {
+        let hasCover: Bool
+        let dominantColor: OKLCHColor?
+
+        @ViewBuilder func body(content: Content) -> some View {
+            if hasCover {
+                content.attenCoverFrame(tint: dominantColor ?? OKLCHColor(lightness: 0.2, chroma: 0, hue: 0))
+            } else {
+                let frame = RoundedRectangle(cornerRadius: AttenRadius.cover, style: .continuous)
+                content.clipShape(frame).overlay(frame.strokeBorder(AttenColor.hairline, lineWidth: 0.5))
+            }
+        }
+    }
+
     private var jacket: some View {
         Color.clear
             .aspectRatio(AttenMetrics.coverAspectRatio, contentMode: .fit)
@@ -708,7 +722,7 @@ private struct BookCard: View {
                     }
                 }
             }
-            .attenCoverFrame(tint: dominantColor ?? OKLCHColor(lightness: 0.2, chroma: 0, hue: 0))
+            .modifier(ShelfFrame(hasCover: cover != nil, dominantColor: dominantColor))
             .attenMatchedCover(book.id)
             .overlay(alignment: .bottomTrailing) {
                 if !book.sourceExists {

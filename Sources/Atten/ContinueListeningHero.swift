@@ -37,11 +37,13 @@ struct ContinueListeningHero: View {
                     .tracking(1)
                     .foregroundStyle(ink.opacity(0.8))
                     .padding(.bottom, AttenSpacing.xs)
+                let titleSize = min(76, max(36, width * 0.067))
+                let longTitle = book.title.prefix(24).count == 24
                 Text(book.title)
-                    .font(.system(size: min(76, max(36, width * 0.067)), weight: .medium))
+                    .font(.system(size: longTitle ? titleSize * 0.65 : titleSize, weight: .medium))
                     .tracking(compact ? -0.6 : -1.4)
                     .lineLimit(2)
-                    .minimumScaleFactor(0.55)
+                    .help(book.title)
                     .accessibilityAddTraits(.isHeader)
                 metadata
                 if let sentence = currentSentence {

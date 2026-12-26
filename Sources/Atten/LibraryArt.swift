@@ -199,10 +199,12 @@ struct LibraryJacket: View {
                 .overlay(alignment: .topLeading) {
                     if width >= GeneratedCover.minimumTitledWidth {
                         VStack(alignment: .leading, spacing: 5) {
+                            // Avoid repeated font fitting when many long titles enter the viewport.
+                            let count = title.prefix(17).count
+                            let scale = count > 16 ? 0.093 : count > 10 ? 0.12 : 0.17
                             Text(title)
-                                .font(.system(size: width * 0.17, weight: plate == .fold ? .bold : .medium))
-                                .tracking(-width * 0.004)
-                                .minimumScaleFactor(0.54)
+                                .font(.system(size: width * scale, weight: plate == .fold ? .bold : .medium))
+                                .tracking(-width * scale * 0.025)
                                 .lineLimit(2)
                                 .frame(maxHeight: width * 0.29, alignment: .topLeading)
                             Text(source.uppercased())
