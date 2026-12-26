@@ -35,8 +35,10 @@ struct AttenApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("New") {
-                    model.newDraft()
-                    NotificationCenter.default.post(name: .attenOpenStudio, object: nil)
+                    Task {
+                        await model.newDraft()
+                        NotificationCenter.default.post(name: .attenOpenStudio, object: nil)
+                    }
                 }
                     .keyboardShortcut("n")
             }

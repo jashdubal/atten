@@ -291,8 +291,10 @@ struct LibraryView: View {
     /// Create is a verb, so it starts here rather than living in the sidebar.
     private var newButton: some View {
         Button {
-            model.newDraft()
-            model.section = .studio
+            Task {
+                await model.newDraft()
+                model.section = .studio
+            }
         } label: {
             Label("New", systemImage: "plus")
         }

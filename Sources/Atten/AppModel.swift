@@ -652,7 +652,8 @@ final class AppModel {
         }
     }
 
-    func newDraft() {
+    func newDraft() async {
+        guard createFlow.importingName == nil, await createFlow.saveBeforeReplacing() else { return }
         if isGenerating || voicePreviewID != nil { cancelGeneration() }
         draftTitle = ""
         draftText = ""

@@ -66,6 +66,21 @@ final class CreateQueueTests: XCTestCase {
         XCTAssertEqual(flow.toastBookID, draftID)
     }
 
+    func testNewLeavesQueuedChaptersInPlace() async throws {
+        let running = try model.bookshelf.saveDraft(
+            title: "Running", text: "One.", voiceID: "af_heart", defaults: model.settings
+        )
+        model.bookshelf.narrate(running.id, useMPS: false)
+        flow.text = "# One\n\nA.\n\n# Two\n\nB."
+        flow.generate()
+        let id = try XCTUnwrap(flow.draftID)
+        XCTAssertEqual(flow.state, .queued)
+        await model.newDraft()
+        XCTAssertEqual(flow.state, .empty)
+        XCTAssertEqual(model.bookshelf.queue.map(\.bookID), [running.id, id])
+        XCTAssertEqual(model.bookshelf.book(id: id)?.chapters.map(\.title), ["One", "Two"])
+    }
+
     func testTheQueuedPositionCountsOnlyWhatIsWaiting() throws {
         let running = try model.bookshelf.saveDraft(title: "Running", text: "One.", voiceID: "af_heart", defaults: model.settings)
         let waiting = try model.bookshelf.saveDraft(title: "Waiting", text: "Two.", voiceID: "af_heart", defaults: model.settings)

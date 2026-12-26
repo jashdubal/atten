@@ -176,7 +176,66 @@ final class CreateFlowTests: XCTestCase {
         XCTFail("Import did not finish")
     }
 
-    func testStatesRunFromEmptyThroughEditing() {
+    func testNewKeepsLastEditBeforeAutosaveAndDoesNotCreateEmptyBooks() async throws {
+        await model.newDraft()
+        XCTAssertTrue(model.bookshelf.books.isEmpty)
+        flow.title = "Original"
+        flow.text = "First version."
+        flow.saveNow()
+        try await model.bookshelf.flushPersistence()
+
+        flow.title = "Revised"
+        flow.text = "Final words."
+        await model.newDraft()
+        XCTAssertEqual(flow.state, .empty)
+        try await model.bookshelf.flushPersistence()
+        let store = BookLibraryStore(fileURL: AppDirectories(applicationSupport: root).booksFile)
+        let drafts = try await store.load()
+        XCTAssertEqual(drafts.map(\.title), ["Revised"])
+        XCTAssertEqual(drafts.first?.chapters.first?.text, "Final words.")
+    }
+
+    func testNewRefusesToClearAnUnwritableDraftThenRetries() async throws {
+        let directories = AppDirectories(applicationSupport: root)
+        try directories.prepare()
+        let backup = root.appendingPathComponent("Backup")
+        try FileManager.default.moveItem(at: directories.bookSources, to: backup)
+        try Data().write(to: directories.bookSources)
+        flow.title = "Keep this"
+        flow.text = "In progress."
+        await model.newDraft()
+        XCTAssertEqual(flow.text, "In progress.")
+        XCTAssertEqual(flow.title, "Keep this")
+        XCTAssertNotNil(flow.failure)
+        XCTAssertFalse(flow.isSaved)
+
+        try FileManager.default.removeItem(at: directories.bookSources)
+        try FileManager.default.moveItem(at: backup, to: directories.bookSources)
+        await model.newDraft()
+        XCTAssertEqual(flow.state, .empty)
+        XCTAssertNil(flow.failure)
+        let drafts = try await BookLibraryStore(fileURL: directories.booksFile).load()
+        XCTAssertEqual(drafts.map(\.title), ["Keep this"])
+    }
+
+    func testNewKeepsTheDraftIfOnlyTheLibraryIndexFails() async throws {
+        let index = AppDirectories(applicationSupport: root).booksFile
+        try FileManager.default.createDirectory(at: index, withIntermediateDirectories: true)
+        flow.text = "Keep this revision."
+        await model.newDraft()
+        XCTAssertEqual(flow.text, "Keep this revision.")
+        XCTAssertNotNil(flow.failure)
+        XCTAssertFalse(flow.isSaved)
+        let id = try XCTUnwrap(flow.draftID)
+
+        try FileManager.default.removeItem(at: index)
+        await model.newDraft()
+        XCTAssertEqual(flow.state, .empty)
+        let drafts = try await BookLibraryStore(fileURL: index).load()
+        XCTAssertEqual(drafts.map(\.id), [id])
+    }
+
+    func testStatesRunFromEmptyThroughEditing() async {
         XCTAssertEqual(flow.state, .empty)
         flow.startWriting()
         XCTAssertEqual(flow.state, .editing)
@@ -184,7 +243,7 @@ final class CreateFlowTests: XCTestCase {
         XCTAssertFalse(flow.canGenerate)
         flow.text = "Hello there."
         XCTAssertTrue(flow.canGenerate)
-        model.newDraft()
+        await model.newDraft()
         XCTAssertEqual(flow.state, .empty)
     }
 
@@ -308,7 +367,7 @@ final class CreateFlowTests: XCTestCase {
     func testADraftStartedWhileAnotherIsNarratedStillHearsItFinish() async throws {
         flow.text = "The first draft."
         flow.generate()
-        model.newDraft()
+        await model.newDraft()
         flow.text = "The second draft."
         XCTAssertTrue(flow.canGenerate, "It can queue behind the first")
         try await waitForNarration()
