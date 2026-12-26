@@ -10,8 +10,13 @@ final class PersistentBackendClientTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    override func tearDown() {
-        try? FileManager.default.removeItem(at: directory)
+    override func tearDown() async throws {
+        // A replacement after a simulated crash has its own process ID.
+        // Keep the fixture until the final ready helper has logged its exit.
+        if let last = lines("ready").last {
+            try await waitUntil { lines("exits").contains(last) }
+        }
+        try FileManager.default.removeItem(at: directory)
     }
 
     /// A fake backend whose `serve` answers each generate with `generate`, a
@@ -39,6 +44,7 @@ final class PersistentBackendClientTests: XCTestCase {
         fi
         echo launch >> launches
         \#(serve ?? "")
+        echo $$ >> ready
         echo '{"event":"ready"}'
         answer() {
         \#(generate)
@@ -50,7 +56,7 @@ final class PersistentBackendClientTests: XCTestCase {
                 *'"op":"generate"'*) echo "$filename" >> received; answer ;;
             esac
         done
-        echo exit >> exits
+        echo $$ >> exits
         """#
         try script.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
@@ -212,6 +218,18 @@ final class PersistentBackendClientTests: XCTestCase {
         let good = try await client.generate(request("good"))
         XCTAssertEqual(good.url, output("good"))
         XCTAssertEqual(lines("launches").count, 1)
+    }
+
+    func testDroppingTheLastOwnerClosesTheIdleEngine() async throws {
+        var client: PersistentBackendClient? = try makeClient(generate: "complete")
+        weak var released = client
+        _ = try await client?.generate(request("first"))
+        XCTAssertEqual(lines("launches").count, 1)
+        XCTAssertTrue(lines("exits").isEmpty)
+
+        client = nil
+        try await waitUntil { released == nil }
+        try await waitUntil { lines("exits").count == 1 }
     }
 
     func testAnIdleProcessShutsDownAndTheNextRequestRestartsIt() async throws {

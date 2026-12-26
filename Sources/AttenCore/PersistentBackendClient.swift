@@ -40,6 +40,12 @@ public final class PersistentBackendClient: TTSGenerating, @unchecked Sendable {
         self.readyTimeout = readyTimeout
     }
 
+    deinit {
+        // The idle timer holds the client weakly. Once the final owner
+        // leaves, nothing else will close the resident engine's input.
+        shutdown()
+    }
+
     public func generateStream(_ request: GenerationRequest) -> AsyncThrowingStream<GenerationEvent, Error> {
         generateStream(request, id: UUID().uuidString)
     }
