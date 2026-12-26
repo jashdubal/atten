@@ -774,8 +774,14 @@ final class BookshelfModel {
     /// engine has already said of the one in progress.
     func remainingWords(for bookID: UUID) -> Int {
         guard let book = book(id: bookID) else { return 0 }
-        let words = book.chapters.filter { !$0.isNarrated }.reduce(0) { $0 + ListenEstimator.wordCount($1.text) }
-        return max(0, words - (progress?.bookID == bookID ? progress?.spokenWords ?? 0 : 0))
+        let active = progress?.bookID == bookID ? progress : nil
+        return book.chapters.reduce(0) { total, chapter in
+            guard !chapter.isNarrated else { return total }
+            let words = ListenEstimator.wordCount(chapter.text)
+            // Progress can still refer to a finished chapter during its save.
+            guard let active, active.chapterID == chapter.id else { return total + words }
+            return total + max(0, words - active.spokenWords)
+        }
     }
 
     /// How long the rest of a book should take to generate, from the text of

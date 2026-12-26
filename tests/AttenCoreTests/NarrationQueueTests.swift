@@ -183,6 +183,28 @@ final class NarrationQueueTests: XCTestCase {
         XCTAssertNotEqual(shelf.remainingLabel(for: long.id), shelf.remainingLabel(for: short.id))
     }
 
+    func testCheckpointDoesNotDeductTheSameChapterTwice() async throws {
+        let book = try draft("Countdown", chapters: 4, extraWords: 300)
+        let counts = book.chapters.map { ListenEstimator.wordCount($0.text) }
+        let expected = counts.indices.map { counts.dropFirst($0 + 1).reduce(0, +) }
+        var spoken: [Int] = []
+        var saved: [Int] = []
+        // The fixture emits one segment per chapter. Its words must be
+        // deducted both before and after saving, but only once at each step.
+        shelf.onSegmentReady = { [weak shelf] id, _, _ in
+            if let shelf { spoken.append(shelf.remainingWords(for: id)) }
+        }
+        shelf.onChapterCheckpoint = { [weak shelf] id, _, _ in
+            if let shelf { saved.append(shelf.remainingWords(for: id)) }
+        }
+
+        shelf.narrate(book.id, useMPS: false)
+        generator.open()
+        try await waitUntil { self.shelf.queue.isEmpty && !self.shelf.isNarrating }
+        XCTAssertEqual(spoken, expected)
+        XCTAssertEqual(saved, expected)
+    }
+
     // MARK: - Completion notification
 
     func testACompletionNotifiesOnlyWhenAttenIsNotFrontmost() async {
