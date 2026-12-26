@@ -28,7 +28,26 @@ jobs:
       - name: Validate locked dependencies
         run: uv lock --check
       - name: Test Swift application
+        id: swift-tests
         run: swift test
+      - name: Diagnose the first CreateFlow test on Swift failure
+        if: failure() && steps.swift-tests.outcome == 'failure'
+        timeout-minutes: 3
+        run: |
+          # Keep the full suite failure. Only report symbolic frames from this fixture.
+          bundle="$(swift build --show-bin-path)/AttenPackageTests.xctest"
+          test -d "$bundle"
+          xcrun lldb --batch -o run -k "thread backtrace -c 24" -- \
+            "$(xcrun --find xctest)" -XCTest \
+            AttenCoreTests.CreateFlowTests/testADraftStartedWhileAnotherIsNarratedStillHearsItFinish \
+            "$bundle" 2>&1 | awk '
+              /frame #[0-9]+:/ {
+                sub(/^.*0x[[:xdigit:]]+ /, "")
+                sub(/ at .*/, "")
+                if ($0 !~ /\//) print substr($0, 1, 180)
+              }
+              /Executed 1 test, with 0 failures/ { if (!reported++) print "Isolated fixture passed" }
+              /error: Cannot launch/ { print "Debugger launch failed" }'
       - name: Test Python backend
         run: uv run python -m unittest discover -s tests -p 'test_*.py' -v
       - name: Build release configuration
