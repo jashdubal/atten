@@ -157,16 +157,16 @@ final class LibraryRenderTests: XCTestCase {
         // `BookshelfModel.load()` opens every chapter's audio with
         // `AVAudioFile` and drops anything that doesn't decode, and for the
         // book-level file it also drops audio whose real duration doesn't
-        // match the chapter timeline — so the fixture needs the generator's
-        // real (if silent) WAV, and `endTime` needs to match its length.
+        // match the chapter timeline. Use a resumable position within a
+        // real silent WAV that extends beyond the completion threshold.
         var voiced = plainBook(title: "Finished Listen", text: "A book someone has already finished listening to.")
-        let audioURL = try await generator.generate(chapter: "book-\(UUID().uuidString)", in: workspace)
+        let audioURL = try ListeningTests.silentAudio(seconds: 10, in: workspace)
         voiced.audioPath = audioURL.path
         voiced.chapters[0].audioPath = audioURL.path
         voiced.chapters[0].startTime = 0
-        voiced.chapters[0].endTime = 0.1
+        voiced.chapters[0].endTime = 10
         voiced.lastListenedAt = Date()
-        voiced.listeningPosition = 0.05
+        voiced.listeningPosition = 4
 
         try await BookLibraryStore(fileURL: directories.booksFile).save([silent, generating, voiced])
         await model.bookshelf.load()

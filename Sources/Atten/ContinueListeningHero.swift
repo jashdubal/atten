@@ -1,97 +1,156 @@
 import AttenCore
 import SwiftUI
 
-/// The Library's own "pick up where you left off": a cover, the sentence
-/// being read, and a way back in. Its background is an ambient wash of the
-/// cover's own colour — the one place besides a generated cover's blobs that
-/// content, not chrome, supplies the colour on screen.
-struct ContinueListeningHero: View {
-    @Bindable var model: AppModel
-    let book: BookRecord
-
-    @Environment(\.attenReduceMotion) private var reduceMotion
-
-    private var shelf: BookshelfModel { model.bookshelf }
-    private var isLoaded: Bool { model.playingBook?.id == book.id }
-    private var isPlaying: Bool { isLoaded && model.isPlaying }
-
-    private var seed: CoverSeed { CoverSeed.cached(contentHash: AttenCore.LibraryItem.book(book).coverSeedKey) }
-
-    private var rawTint: OKLCHColor {
-        shelf.covers.dominantColor(for: book.id) ?? OKLCHColor(lightness: 0.6, chroma: 0.12, hue: seed.hue)
+enum ListeningSelection {
+    static func book(in books: [BookRecord], playing: BookRecord?, activeURL: URL?, isPlaying: Bool) -> BookRecord? {
+        if let playing, let activeURL, playing.audioURL == activeURL,
+           let current = books.first(where: { $0.id == playing.id && $0.audioURL == activeURL }),
+           current.hasBookAudio, isPlaying || AttenCore.LibraryItem.book(current).isListening {
+            return current
+        }
+        // Check files newest first. A missing recording mustn't strand the listener.
+        return books.filter { $0.lastListenedAt != nil && AttenCore.LibraryItem.book($0).isListening }
+            .sorted { ($0.lastListenedAt ?? .distantPast) > ($1.lastListenedAt ?? .distantPast) }
+            .first { $0.hasBookAudio }
     }
-    private var ambientColor: Color { AttenColor.cover(CoverPalette.ambientColor(from: rawTint)) }
+}
+
+struct ContinueListeningHero: View {
+    let model: AppModel
+    let book: BookRecord
+    let width: CGFloat
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var timings: NarrationTimings?
+    private var isLoaded: Bool { model.activeAudioURL == book.audioURL && model.playingBook?.id == book.id }
+    private var isPlaying: Bool { isLoaded && model.isPlaying }
+    private var compact: Bool { width < 620 }
+    private var inset: CGFloat { compact ? 22 : min(52, width * 0.045) }
+    private var background: Color { scheme == .dark ? AttenColor.printInk : AttenColor.printPaper }
+    private var ink: Color { scheme == .dark ? AttenColor.printPaper : AttenColor.printInk }
 
     var body: some View {
-        HStack(alignment: .top, spacing: AttenSpacing.lg) {
-            BookJacket(
-                book: book,
-                cover: shelf.covers.cover(for: book.id),
-                height: 148,
-                dominantColor: shelf.covers.dominantColor(for: book.id),
-                isPlaying: isPlaying
-            )
-
+        HStack(spacing: AttenSpacing.md) {
             VStack(alignment: .leading, spacing: AttenSpacing.sm) {
-                Text("Continue listening")
-                    .attenText(.label)
-                    .foregroundStyle(AttenColor.text2)
+                Label(isPlaying ? "NOW PLAYING" : "CONTINUE LISTENING", systemImage: "waveform")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .tracking(1)
+                    .foregroundStyle(ink.opacity(0.8))
+                    .padding(.bottom, AttenSpacing.xs)
                 Text(book.title)
-                    .attenText(.title2)
-                    .foregroundStyle(AttenColor.text1)
-                    .lineLimit(1)
-                Text(currentSentence)
-                    .attenText(.reading)
-                    .foregroundStyle(AttenColor.text1.opacity(0.85))
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Spacer(minLength: AttenSpacing.xs)
-
-                HStack(spacing: AttenSpacing.sm) {
-                    Button(book.hasBookAudio ? (isPlaying ? "Pause" : "Listen") : "Listen") {
-                        model.listen(to: book)
-                    }
-                    .buttonStyle(AttenSecondaryButtonStyle())
-                    .disabled(!book.hasBookAudio)
-                    Button("Open") { model.openInLibrary(.book(book.id)) }
-                        .buttonStyle(AttenSecondaryButtonStyle())
+                    .font(.system(size: min(76, max(36, width * 0.067)), weight: .medium))
+                    .tracking(compact ? -0.6 : -1.4)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.55)
+                    .accessibilityAddTraits(.isHeader)
+                metadata
+                if let sentence = currentSentence {
+                    Text(sentence)
+                        .font(AttenTypography.callout)
+                        .foregroundStyle(ink.opacity(0.72))
+                        .lineLimit(1)
+                        .help(sentence)
                 }
+                controls.padding(.top, AttenSpacing.md)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: compact ? .infinity : width * 0.5, alignment: .leading)
+            Spacer(minLength: 0)
+            if width >= 410, let cover = model.bookshelf.covers.cover(for: book.id) {
+                BookJacket(book: book, cover: cover, height: compact ? 108 : 190,
+                           dominantColor: model.bookshelf.covers.dominantColor(for: book.id))
+            }
         }
-        .padding(AttenSpacing.lg)
-        .background(ambientColor.opacity(0.16))
-        .background(AttenColor.surface1)
-        .clipShape(RoundedRectangle(cornerRadius: AttenRadius.panel, style: .continuous))
+        .foregroundStyle(ink)
+        .padding(inset)
+        .background {
+            ZStack {
+                if scheme == .dark {
+                    LibraryPrint(plate: .panorama)
+                } else {
+                    LibraryPrint(plate: .daylight)
+                }
+                LinearGradient(stops: [
+                    .init(color: background, location: 0.24),
+                    .init(color: background.opacity(0.82), location: compact ? 0.82 : 0.54),
+                    .init(color: background.opacity(0), location: compact ? 1 : 0.66),
+                ], startPoint: .leading, endPoint: .trailing)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: AttenRadius.panel))
         .overlay {
-            RoundedRectangle(cornerRadius: AttenRadius.panel, style: .continuous)
-                .strokeBorder(AttenColor.hairline, lineWidth: 1)
+            RoundedRectangle(cornerRadius: AttenRadius.panel).strokeBorder(AttenColor.hairline)
+                .allowsHitTesting(false)
         }
-        .animation(AttenMotion.animation(reduceMotion ? AttenMotion.reducedFade : AttenMotion.ambient, reduceMotion: false), value: rawTint)
-        .task(id: book.id) { await shelf.covers.load(book) }
+        .task(id: book.id) { await model.bookshelf.covers.load(book) }
+        .task(id: book.audioURL) {
+            timings = nil
+            guard let url = book.audioURL else { return }
+            let result = await Task.detached(priority: .utility) { try? NarrationTimings.load(beside: url) }.value
+            if !Task.isCancelled { timings = result }
+        }
     }
 
-    /// From `timings.json` when the book has one, else the first sentence of
-    /// whichever chapter the listening position falls in.
-    private var currentSentence: String {
-        if let audioURL = book.audioURL,
-           let timings = try? NarrationTimings.load(beside: audioURL) {
-            let (segmentIndex, _) = timings.locate(time: book.listeningPosition)
-            if segmentIndex >= 0, segmentIndex < timings.segments.count {
-                return Self.firstSentence(of: timings.segments[segmentIndex].text)
+    private var metadata: some View {
+        let duration = book.playbackChapters.last?.endTime ?? 0
+        let remaining = isLoaded ? model.playbackRemaining : max(0, duration - book.listeningPosition)
+        return HStack(spacing: AttenSpacing.sm) {
+            Text(book.author ?? book.format.displayName).lineLimit(1)
+            Text("·")
+            Text("\(PlaybackFormat.timeText(remaining)) remaining").monospacedDigit().fixedSize()
+        }
+        .font(AttenTypography.callout.weight(.medium))
+        .foregroundStyle(ink.opacity(0.84))
+    }
+
+    private var controls: some View {
+        HStack(spacing: AttenSpacing.sm) {
+            Button {
+                guard book.hasBookAudio else {
+                    model.bookshelf.errorMessage = "Audio unavailable for “\(book.title)”. Open the book to prepare it again."
+                    return
+                }
+                model.listen(to: book)
+            } label: {
+                Label(isPlaying ? "Pause" : "Resume", systemImage: isPlaying ? "pause.fill" : "play.fill")
+                    .font(AttenTypography.callout.weight(.semibold))
+                    .padding(.horizontal, 22)
+                    .frame(height: 42)
+                    .foregroundStyle(background)
+                    .background(ink, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .accessibilityLabel("\(isPlaying ? "Pause" : "Resume") \(book.title)")
+            Button { model.openInLibrary(.book(book.id)) } label: {
+                Image(systemName: "book")
+                    .frame(width: 42, height: 42)
+                    .background(background.opacity(0.5), in: Circle())
+                    .overlay(Circle().strokeBorder(ink.opacity(0.38)))
+                    .contentShape(Circle())
+            }
+            .help("Open book")
+            .accessibilityLabel("Open \(book.title)")
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+    }
+
+    private var currentSentence: String? {
+        let position = isLoaded ? model.playbackPosition : book.listeningPosition
+        if let timings {
+            let (index, _) = timings.locate(time: position)
+            if timings.segments.indices.contains(index) {
+                return Self.firstSentence(of: timings.segments[index].text)
             }
         }
-        return Self.firstSentence(of: currentChapter.text)
-    }
-
-    private var currentChapter: BookChapter {
-        book.playbackChapters.first {
-            book.listeningPosition >= ($0.startTime ?? 0) && book.listeningPosition < ($0.endTime ?? .infinity)
-        } ?? book.playbackChapters.first ?? book.chapters[0]
+        guard let chapter = book.playbackChapters.first(where: {
+            position >= ($0.startTime ?? 0) && position < ($0.endTime ?? .infinity)
+        }) else { return nil }
+        return Self.firstSentence(of: chapter.text)
     }
 
     private static func firstSentence(of text: String) -> String {
+        // A chapter can be an entire book. Only inspect enough for the single-line excerpt.
+        let text = String(text.prefix(512))
         var sentence: String?
         text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .bySentences) { substring, _, _, stop in
             sentence = substring
