@@ -62,11 +62,14 @@ struct AttenApp: App {
                     .keyboardShortcut(.escape, modifiers: [])
                     .disabled(!model.synthesis.isBusy)
                 Divider()
-                Button(model.isPlaying ? "Pause" : "Play") { model.toggleActivePlayback() }
+                Button(model.isPlaying || model.progressivePlayer.isPlaying ? "Pause" : "Play") { model.toggleActivePlayback() }
                     .keyboardShortcut(.space, modifiers: [.option])
                     // Whatever is in the player, not only a Studio draft: a
                     // book being listened to is the commonest case by far.
-                    .disabled(model.queue.isEmpty && model.currentAudioURL == nil)
+                    .disabled(model.queue.isEmpty && model.currentAudioURL == nil && model.progressiveBook == nil)
+                if let title = model.previousPlaybackTitle {
+                    Button("Return to \(title)") { model.returnToPreviousPlayback() }
+                }
                 // No key equivalents here on purpose. A main-menu shortcut wins
                 // over the responder chain, and every arrow combination worth
                 // having is already spoken for: ⌥← and ⌥→ move a text cursor
