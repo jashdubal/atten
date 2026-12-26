@@ -191,3 +191,15 @@ Read-Along uses 23-point system type with six points of extra leading.
 A margin rule and underline identify the current sentence and word.
 All available sentences retain equal contrast. Only text still awaiting
 narration uses the secondary text color.
+
+## Mac Studio
+
+The document target reuses the Library contour print. Keep its supported
+formats and import actions visible while idle. Use the ink and paper
+variant of the primary button for Import and Generate. Disabled actions
+retain their reason. Use the monochrome waveform for the selected narrator
+and keep voice colors available in the casting sheet.
+
+Align the draft title, native text editor and save status to a common
+680-point column. The editor uses 19-point system type on a 30-point line.
+Scroll advanced settings independently of the generation controls.

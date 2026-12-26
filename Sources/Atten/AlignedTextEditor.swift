@@ -2,13 +2,17 @@ import AppKit
 import AttenCore
 import SwiftUI
 
-/// A native editor set in the reading face, its text held to a centred
+/// A native editor set in the system face, its text held to a centred
 /// column of about 68 characters however wide the window is.
 ///
 /// While narration runs it stops being an editor in place: the text waits in
 /// `text3`, and each stretch the engine finishes turns `text1` with a brief
 /// `signal` underline drawn across it.
 struct AlignedTextEditor: NSViewRepresentable {
+    static let columnWidth: CGFloat = 680
+    private static let font = NSFont.systemFont(ofSize: 19)
+    private static let lineHeight: CGFloat = 30
+
     @Binding var text: String
     let accessibilityLabel: String
     /// How much of `text` (in UTF-16) has been spoken, while narration runs.
@@ -33,21 +37,20 @@ struct AlignedTextEditor: NSViewRepresentable {
         scrollView.borderType = .noBorder
         scrollView.focusRingType = .none
 
-        let style = AttenTextStyle.reading
         let textView = ColumnTextView()
-        textView.columnWidth = ("0" as NSString).size(withAttributes: [.font: style.nsFont]).width * 68
+        textView.columnWidth = Self.columnWidth
         textView.delegate = context.coordinator
         textView.isRichText = false
         textView.allowsUndo = true
         textView.isAutomaticQuoteSubstitutionEnabled = true
         textView.isAutomaticDashSubstitutionEnabled = true
         let paragraph = NSMutableParagraphStyle()
-        paragraph.minimumLineHeight = style.lineHeight
-        paragraph.maximumLineHeight = style.lineHeight
+        paragraph.minimumLineHeight = Self.lineHeight
+        paragraph.maximumLineHeight = Self.lineHeight
         textView.defaultParagraphStyle = paragraph
-        textView.font = style.nsFont
+        textView.font = Self.font
         textView.typingAttributes = Self.attributes(colour: AttenColor.nsTextPrimary)
-        textView.insertionPointColor = AttenColor.nsSignal
+        textView.insertionPointColor = AttenColor.nsTextPrimary
         textView.string = text
         textView.textStorage?.setAttributes(
             Self.attributes(colour: AttenColor.nsTextPrimary),
@@ -98,11 +101,10 @@ struct AlignedTextEditor: NSViewRepresentable {
     }
 
     private static func attributes(colour: NSColor) -> [NSAttributedString.Key: Any] {
-        let style = AttenTextStyle.reading
         let paragraph = NSMutableParagraphStyle()
-        paragraph.minimumLineHeight = style.lineHeight
-        paragraph.maximumLineHeight = style.lineHeight
-        return [.font: style.nsFont, .paragraphStyle: paragraph, .foregroundColor: colour]
+        paragraph.minimumLineHeight = Self.lineHeight
+        paragraph.maximumLineHeight = Self.lineHeight
+        return [.font: Self.font, .paragraphStyle: paragraph, .foregroundColor: colour]
     }
 
     private func colour(_ textView: NSTextView, spoken: Int?, previously: Int?) {

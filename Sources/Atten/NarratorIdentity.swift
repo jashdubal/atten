@@ -2,14 +2,14 @@ import AttenCore
 import SwiftUI
 
 /// Who narrates, drawn the same wherever a narrator is shown: the voice's
-/// avatar in its own colour, its name, how it sounds and where it is from.
+/// waveform, its name, how it sounds and where it is from.
 struct NarratorIdentity: View {
     let profile: VoiceProfile
     let isSpeaking: Bool
 
     var body: some View {
         HStack(spacing: AttenSpacing.sm) {
-            VoiceWaveformAvatar(profile: profile, size: 48, isSpeaking: isSpeaking)
+            VoiceWaveformAvatar(profile: profile, size: 48, isSpeaking: isSpeaking, monochrome: true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(profile.displayName)
                     .attenText(.body)

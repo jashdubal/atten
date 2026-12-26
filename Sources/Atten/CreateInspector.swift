@@ -6,6 +6,7 @@ import SwiftUI
 struct CreateInspector: View {
     @Bindable var model: AppModel
     @Bindable var flow: CreateFlowModel
+    @Environment(\.attenIsOffscreenRender) private var isOffscreenRender
     @State private var showsAdvanced = false
     @Environment(\.attenReduceMotion) private var reduceMotion
 
@@ -14,12 +15,14 @@ struct CreateInspector: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: AttenSpacing.lg) {
-                NarratorCard(model: model, flow: flow, isLocked: isGenerating || isQueued)
-                if !isGenerating && !isQueued { advanced }
+            // Keep the disclosure in the same scroll view when it expands.
+            // ImageRenderer needs the contents directly to draw the inspector.
+            if isOffscreenRender {
+                settings
                 Spacer(minLength: 0)
+            } else {
+                ScrollView(.vertical) { settings }
             }
-            .padding(AttenSpacing.lg)
             Rectangle().fill(AttenColor.hairline).frame(height: 1)
             Group {
                 if isGenerating { generatingFooter } else if isQueued { queuedFooter } else { footer }
@@ -29,6 +32,18 @@ struct CreateInspector: View {
             .padding(.bottom, model.playerTitle == nil ? 0 : AttenMetrics.playerHeight)
         }
         .animation(AttenMotion.transitionAnimation(AttenMotion.state, reduceMotion: reduceMotion), value: flow.state)
+    }
+
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: AttenSpacing.md) {
+            Text("Narrator")
+                .attenText(.label)
+                .foregroundStyle(AttenColor.text2)
+                .accessibilityAddTraits(.isHeader)
+            NarratorCard(model: model, flow: flow, isLocked: isGenerating || isQueued)
+            if !isGenerating && !isQueued { advanced }
+        }
+        .padding(AttenSpacing.lg)
     }
 
     private var advanced: some View {
@@ -87,9 +102,9 @@ struct CreateInspector: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Button(action: flow.generate) {
-                Text("Generate").frame(maxWidth: .infinity)
+                Label("Generate", systemImage: "waveform").frame(maxWidth: .infinity)
             }
-            .buttonStyle(AttenPrimaryButtonStyle(disabledReason: flow.generateDisabledReason))
+            .buttonStyle(AttenPrimaryButtonStyle(disabledReason: flow.generateDisabledReason, monochrome: true))
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(!flow.canGenerate)
         }
