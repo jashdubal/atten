@@ -231,7 +231,19 @@ struct BookDetailView: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: AttenSpacing.md) {
             HStack(spacing: AttenSpacing.sm) {
-                primaryButton
+                if progress != nil, model.progressivePlayer.bookID == book.id,
+                   model.progressivePlayer.duration > 0 {
+                    let playing = model.progressivePlayer.isPlaying
+                    Button(playing ? "Pause" : "Listen", systemImage: playing ? "pause.fill" : "play.fill") {
+                        model.togglePreparationAudio(for: book.id)
+                    }
+                    .buttonStyle(AttenPrimaryButtonStyle())
+                    .help("Listen to the available audio while preparation continues.")
+                    .accessibilityLabel(playing ? "Pause \(book.title)" : "Listen to \(book.title)")
+                    .accessibilityHint(playing ? "Preparation continues while paused." : "Plays the prepared portion while narration continues.")
+                } else {
+                    primaryButton
+                }
 
                 // A book already started opens where it was left off, so the
                 // button says so rather than promising the first page.
