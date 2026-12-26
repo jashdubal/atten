@@ -9,6 +9,34 @@ import XCTest
 /// being generated (P5).
 @MainActor
 final class ProgressivePlayerTests: XCTestCase {
+    func testPrerollCannotMoveBeforeTheSelectedPosition() async throws {
+        let directory = try makeDirectory()
+        let player = ProgressivePlayer()
+        defer { player.stop() }
+        let file = try ListeningTests.silentAudio(seconds: 5, in: directory)
+        player.receive(bookID: UUID(), chapterIndex: 0, segment: SegmentReady(
+            url: file, timing: TimedSegment(index: 0, text: "First.", start: 0, duration: 5, words: [])
+        ))
+        player.play()
+        XCTAssertNotNil(player.timeline.index(at: player.currentTime))
+        player.pause()
+        XCTAssertGreaterThanOrEqual(player.position, 0)
+
+        player.play()
+        player.seek(to: 3)
+        XCTAssertGreaterThanOrEqual(player.currentTime, 3)
+        player.seek(to: 1)
+        XCTAssertEqual(player.position, 1)
+        XCTAssertGreaterThanOrEqual(player.currentTime, 1)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while player.currentTime <= 1, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertGreaterThan(player.currentTime, 1)
+        player.seek(to: 0.5)
+        XCTAssertGreaterThanOrEqual(player.handoff().position, 0.5)
+    }
+
     func testOnlyABoundedWindowOfFilesIsScheduled() async throws {
         let directory = try makeDirectory()
         let player = ProgressivePlayer()
