@@ -57,7 +57,10 @@ final class ProgressivePlayer {
     var currentTime: TimeInterval {
         guard state == .playing, let last = node.lastRenderTime,
               let playerTime = node.playerTime(forNodeTime: last) else { return position }
-        return min(anchor + Double(playerTime.sampleTime) / playerTime.sampleRate, duration)
+        // The engine can report negative sample times during preroll.
+        // A seek resets position, including when the user rewinds.
+        let rendered = anchor + Double(playerTime.sampleTime) / playerTime.sampleRate
+        return min(max(position, rendered), duration)
     }
 
     /// The sleep timer's fade.
