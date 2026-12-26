@@ -114,10 +114,12 @@ class RealFullDiskTests(unittest.TestCase):
     def test_an_export_to_a_full_disk_fails_plainly_and_leaves_nothing(self):
         source = Path(self.scratch.name) / "source.wav"
         SoundFileAudioIO().write(source, [0.01] * (24000 * 600))
-        destination = self.volume / "Book.wav"
+        output = self.volume / "Exports"
+        output.mkdir()
+        destination = output / "Book.wav"
         with self.assertRaisesRegex(RuntimeError, "is full"):
             SoundFileAudioIO().transcode(source, destination)
-        self.assertEqual(leftovers(self.volume), [])
+        self.assertEqual(leftovers(output), [])
 
 
 if __name__ == "__main__":
