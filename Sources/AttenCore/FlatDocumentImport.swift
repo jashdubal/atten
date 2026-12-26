@@ -18,6 +18,9 @@ enum FlatDocumentExtractor {
 
     static func extract(from url: URL) throws -> ExtractedDocument {
         let name = url.deletingPathExtension().lastPathComponent
+        if ["html", "htm"].contains(url.pathExtension.lowercased()) {
+            return try OfflineHTML.extract(from: url, name: name)
+        }
         let raw = try read(url, name: name)
         let text = DocumentText.normalize(raw)
         guard !text.isEmpty else { throw DocumentImportError.noText(name) }
@@ -39,7 +42,7 @@ enum FlatDocumentExtractor {
             return stripMarkdown(text)
         default:
             #if canImport(AppKit)
-            // RTF, Word and HTML are all formats AppKit already knows how to
+            // RTF and Word are formats AppKit already knows how to
             // read. Taking the plain string out of what it returns loses the
             // styling, which is the right thing to lose: the page is set in
             // the reader's chosen face, not the document's.
@@ -62,7 +65,6 @@ enum FlatDocumentExtractor {
         switch url.pathExtension.lowercased() {
         case "rtf": .rtf
         case "rtfd": .rtfd
-        case "html", "htm": .html
         // Word is read through the same reader that opens it in TextEdit.
         default: .officeOpenXML
         }
