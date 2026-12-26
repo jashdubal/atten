@@ -100,14 +100,13 @@ struct ReadAlongView: View {
     private var sentences: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(script.sentences) { sentence in
-                SentenceRow(
+                ReadAlongSentenceRow(
                     sentence: sentence,
                     heading: headings[sentence.id],
                     startsParagraph: sentence.id > 0
                         && script.sentences[sentence.id - 1].paragraph != sentence.paragraph,
                     showsWords: script.hasWordTimings,
-                    playhead: playhead,
-                    scroll: scroll
+                    playhead: playhead
                 ) {
                     session.seek(to: sentence.start)
                     scroll.follow()
@@ -326,38 +325,46 @@ private struct ReadAlongFollower: View {
 
 // MARK: - Text
 
-private struct SentenceRow: View {
+struct ReadAlongSentenceRow: View {
     let sentence: ReadAlongSentence
     let heading: String?
     let startsParagraph: Bool
     let showsWords: Bool
     let playhead: ReadAlongPlayhead
-    let scroll: ReadAlongScroll
     let seek: () -> Void
 
-    @Environment(\.attenReduceMotion) private var reduceMotion
-
     var body: some View {
-        let distance = playhead.sentence.map { abs($0 - sentence.id) } ?? 0
+        let isCurrent = playhead.sentence == sentence.id
         VStack(alignment: .leading, spacing: AttenSpacing.sm) {
             if let heading {
                 Text(heading)
                     .attenText(.label)
-                    .foregroundStyle(AttenColor.text3)
+                    .foregroundStyle(AttenColor.text2)
                     .padding(.top, AttenSpacing.xl)
                     .accessibilityAddTraits(.isHeader)
             }
             Button(action: seek) {
-                text(isCurrent: distance == 0)
+                text(isCurrent: isCurrent)
                     .attenText(.reading)
                     .foregroundStyle(AttenColor.text1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
-                    .opacity(Self.opacity(distance))
-                    .blur(radius: reduceMotion || !scroll.isFollowing ? 0 : Self.blur(distance))
-                    .animation(.easeInOut(duration: AttenMotion.state), value: distance)
+                    // Mark the margin so following the voice never changes
+                    // line breaks or obscures a sentence the reader can seek to.
+                    .overlay(alignment: .leading) {
+                        if isCurrent {
+                            Capsule()
+                                .fill(AttenColor.signal)
+                                .frame(width: 3)
+                                .padding(.vertical, AttenSpacing.xxs)
+                                .offset(x: -AttenSpacing.md)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(isCurrent ? .isSelected : [])
             .accessibilityHint("Plays from this sentence")
         }
         .padding(.top, startsParagraph ? AttenSpacing.lg : AttenSpacing.xs)
@@ -373,26 +380,6 @@ private struct SentenceRow: View {
         return Text(String(characters[..<word.lowerBound]))
             + Text(String(characters[word])).underline(true, color: AttenColor.signal)
             + Text(String(characters[word.upperBound...]))
-    }
-
-    /// Full strength on the sentence being spoken, falling to 40% three
-    /// sentences away.
-    static func opacity(_ distance: Int) -> Double {
-        switch distance {
-        case 0: 1
-        case 1: 0.7
-        case 2: 0.52
-        default: 0.4
-        }
-    }
-
-    static func blur(_ distance: Int) -> CGFloat {
-        switch distance {
-        case 0: 0
-        case 1: 1
-        case 2: 1.5
-        default: 2
-        }
     }
 }
 

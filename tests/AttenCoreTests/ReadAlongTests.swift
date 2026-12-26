@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Atten
 @testable import AttenCore
@@ -94,6 +95,42 @@ final class ReadAlongTests: XCTestCase {
     func testAnEmptyScriptLocatesNothing() {
         XCTAssertNil(ReadAlongScript.empty.locate(time: 1))
         XCTAssertNil(ReadAlongScript(timings: NarrationTimings(segments: [paragraph()])).locate(time: .nan))
+    }
+
+    /// Compare the same row with itself, independent of the installed font.
+    /// A sentence without word timing should change only in the margin.
+    @MainActor
+    func testSentenceMarkerLeavesSurroundingTextSharp() throws {
+        let script = ReadAlongScript(estimating: [(text: "First sentence. Second sentence.", start: 0, end: 10)])
+        let sentence = try XCTUnwrap(script.sentences.first)
+        let playhead = ReadAlongPlayhead()
+        func render(_ place: ReadAlongPlace?, reduced: Bool = false) throws -> CGImage {
+            playhead.set(place)
+            let row = ReadAlongSentenceRow(
+                sentence: sentence, heading: nil, startsParagraph: false,
+                showsWords: false, playhead: playhead, seek: {}
+            )
+            .frame(width: 280)
+            .padding(.horizontal, AttenSpacing.xl)
+            .background(AttenColor.bg)
+            .environment(\.attenReduceMotion, reduced)
+            let renderer = ImageRenderer(content: row)
+            renderer.scale = 1
+            return try XCTUnwrap(renderer.cgImage)
+        }
+
+        let current = try render(script.locate(time: 0))
+        let other = try render(script.locate(time: 9))
+        let margin = CGRect(x: 0, y: 0, width: AttenSpacing.xl, height: CGFloat(current.height))
+        let text = CGRect(x: AttenSpacing.xl, y: 0, width: 280, height: margin.height)
+        func sample(_ image: CGImage, _ rect: CGRect) throws -> [UInt] {
+            try pixels(of: XCTUnwrap(image.cropping(to: rect)))
+        }
+        XCTAssertTrue(try sample(current, margin) != sample(other, margin), "The marker should move")
+        XCTAssertTrue(try sample(current, text) == sample(other, text), "Keep all seek targets equally sharp")
+        XCTAssertTrue(try pixels(of: other) == pixels(of: render(nil)), "No marker before locating a sentence")
+        let reduced = try render(script.locate(time: 9), reduced: true)
+        XCTAssertTrue(try pixels(of: other) == pixels(of: reduced), "Clarity should not depend on motion settings")
     }
 
     // MARK: - Ambient contrast

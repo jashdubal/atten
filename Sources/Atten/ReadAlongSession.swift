@@ -171,13 +171,13 @@ struct RemainderRow: View {
             if let heading = part.heading {
                 Text(heading)
                     .attenText(.label)
-                    .foregroundStyle(AttenColor.text3)
+                    .foregroundStyle(AttenColor.text2)
                     .padding(.top, AttenSpacing.xl)
                     .accessibilityAddTraits(.isHeader)
             }
             Text(part.text)
                 .attenText(.reading)
-                .foregroundStyle(AttenColor.text3)
+                .foregroundStyle(AttenColor.text2)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.top, AttenSpacing.lg)
