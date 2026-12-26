@@ -3,7 +3,7 @@ import libxml2
 
 /// Parse local bytes with the system HTML parser. AppKit's HTML renderer can
 /// load remote stylesheets and images even when we only ask for plain text.
-enum OfflineHTML {
+struct OfflineHTML {
     private static let ignored: Set<String> = [
         "head", "script", "style", "template", "iframe", "object", "embed", "svg", "canvas"
     ]
@@ -12,7 +12,12 @@ enum OfflineHTML {
         "footer", "header", "hr", "li", "main", "nav", "p", "pre", "section", "td", "th", "tr"
     ]
 
-    static func read(_ url: URL, name: String) throws -> String {
+    private var title: String?
+    private var heading: String?
+    private var text = ""
+    private var chapters: [DocumentChapter] = []
+
+    static func extract(from url: URL, name: String) throws -> ExtractedDocument {
         guard url.isFileURL, let data = try? Data(contentsOf: url), !data.isEmpty,
               let source = decode(data), !source.utf8.contains(0),
               let length = Int32(exactly: source.utf8.count) else {
@@ -25,9 +30,16 @@ enum OfflineHTML {
         }
         defer { xmlFreeDoc(document) }
 
-        var output = ""
-        append(xmlDocGetRootElement(document), to: &output)
-        return output
+        var page = OfflineHTML()
+        page.append(xmlDocGetRootElement(document))
+        if page.chapters.isEmpty, page.heading == nil {
+            let body = DocumentText.normalize(page.text)
+            page.chapters = FlatDocumentExtractor.chunk(body.isEmpty ? page.title ?? "" : body)
+        } else {
+            page.finishSection()
+        }
+        guard !page.chapters.isEmpty else { throw DocumentImportError.noText(name) }
+        return ExtractedDocument(title: page.title ?? name, author: nil, chapters: page.chapters)
     }
 
     private static func decode(_ data: Data) -> String? {
@@ -47,28 +59,45 @@ enum OfflineHTML {
         return String(data: data, encoding: String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding)))
     }
 
-    private static func append(_ first: xmlNodePtr?, to output: inout String) {
+    private mutating func finishSection() {
+        let body = DocumentText.normalize(text)
+        text = ""
+        if !body.isEmpty {
+            chapters.append(DocumentChapter(title: heading ?? "Beginning", text: body))
+        } else if let heading {
+            // A part heading can be followed immediately by a chapter heading.
+            chapters.append(DocumentChapter(title: heading, text: heading))
+        }
+        heading = nil
+    }
+
+    private mutating func append(_ first: xmlNodePtr?) {
         var cursor = first
         while let node = cursor {
             cursor = node.pointee.next
             if node.pointee.type == XML_TEXT_NODE, let content = node.pointee.content {
-                output += String(cString: content).replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                text += String(cString: content).replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
                 continue
             }
             guard node.pointee.type == XML_ELEMENT_NODE else { continue }
             let tag = String(cString: node.pointee.name)
-            guard !ignored.contains(tag), xmlHasProp(node, "hidden") == nil else { continue }
-            // Feed headings to the same section splitter used for Markdown.
+            guard !Self.ignored.contains(tag), xmlHasProp(node, "hidden") == nil else { continue }
             if tag.count == 2, tag.first == "h", let level = tag.last?.wholeNumberValue, (1...6).contains(level) {
-                var title = ""
-                append(node.pointee.children, to: &title)
-                let words = title.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-                if !words.isEmpty { output += "\n\n" + String(repeating: "#", count: level) + " " + words + "\n\n" }
+                var label = OfflineHTML()
+                label.append(node.pointee.children)
+                let words = label.text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                guard !words.isEmpty else { continue }
+                finishSection()
+                if level == 1, title == nil, chapters.isEmpty {
+                    title = words
+                } else {
+                    heading = words
+                }
             } else {
-                let block = blocks.contains(tag)
-                if block { output += "\n\n" }
-                append(node.pointee.children, to: &output)
-                if block { output += "\n\n" }
+                let block = Self.blocks.contains(tag)
+                if block { text += "\n\n" }
+                append(node.pointee.children)
+                if block { text += "\n\n" }
             }
         }
     }

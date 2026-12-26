@@ -74,6 +74,14 @@ final class OfflineHTMLTests: XCTestCase {
         XCTAssertEqual(document.chapters.first?.text, "Paper\n\nInk")
     }
 
+    func testHeadingWithoutBodyAndLiteralHashesSurvive() throws {
+        let html = "<h1>Title</h1><h2>Part One</h2><h3>Arrival</h3><p># is a symbol.</p><h2>End</h2>"
+        let document = try extract(Data(html.utf8))
+        XCTAssertEqual(document.title, "Title")
+        XCTAssertEqual(document.chapters.map(\.title), ["Part One", "Arrival", "End"])
+        XCTAssertEqual(document.chapters.map(\.text), ["Part One", "# is a symbol.", "End"])
+    }
+
     func testHeadingOnlyNoteRemainsReadable() throws {
         let note = try extract(Data("<h1>Take the train</h1>".utf8))
         XCTAssertEqual(note.title, "Take the train")

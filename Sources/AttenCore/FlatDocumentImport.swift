@@ -18,17 +18,15 @@ enum FlatDocumentExtractor {
 
     static func extract(from url: URL) throws -> ExtractedDocument {
         let name = url.deletingPathExtension().lastPathComponent
+        if ["html", "htm"].contains(url.pathExtension.lowercased()) {
+            return try OfflineHTML.extract(from: url, name: name)
+        }
         let raw = try read(url, name: name)
         let text = DocumentText.normalize(raw)
         guard !text.isEmpty else { throw DocumentImportError.noText(name) }
 
-        let html = ["html", "htm"].contains(url.pathExtension.lowercased())
-        // A heading can be the only readable content of a short HTML note.
-        if html, !text.contains("\n"), let heading = headingText(in: text) {
-            return ExtractedDocument(title: heading, author: nil, chapters: chunk(heading))
-        }
         let (title, body) = titleAndBody(in: text, fallback: name)
-        let sections = divide(body, preserveSingleHeading: html)
+        let sections = divide(body)
         guard !sections.isEmpty else { throw DocumentImportError.noText(name) }
         return ExtractedDocument(title: title, author: nil, chapters: sections)
     }
@@ -37,8 +35,6 @@ enum FlatDocumentExtractor {
 
     private static func read(_ url: URL, name: String) throws -> String {
         switch url.pathExtension.lowercased() {
-        case "html", "htm":
-            return try OfflineHTML.read(url, name: name)
         case "txt", "text", "md", "markdown":
             guard let text = plainText(at: url) else {
                 throw DocumentImportError.unreadable(name)
@@ -122,13 +118,8 @@ enum FlatDocumentExtractor {
         return (heading, lines.dropFirst().joined(separator: "\n"))
     }
 
-    private static func divide(_ body: String, preserveSingleHeading: Bool) -> [DocumentChapter] {
+    private static func divide(_ body: String) -> [DocumentChapter] {
         let divided = sections(in: body)
-        // HTML subheadings are explicit structure, even in a one-section document.
-        if preserveSingleHeading, divided.count == 1,
-           let first = body.split(separator: "\n").first, headingText(in: String(first)) != nil {
-            return divided
-        }
         // One heading at the top is not a division; it is a title. A document
         // with nothing to divide it by is cut into even pieces instead, the
         // way a PDF with no outline is.
