@@ -111,6 +111,7 @@ final class BookshelfModel {
     /// Called with each segment as soon as its audio is on disk: book id,
     /// chapter index, segment. Progressive playback during generation (P5)
     /// attaches here.
+    @ObservationIgnored var onChapterCheckpoint: ((UUID, Int, URL) -> Void)?
     @ObservationIgnored var onSegmentReady: ((UUID, Int, SegmentReady) -> Void)?
     /// Called once a narration has been published as one recording.
     @ObservationIgnored var onNarrationFinished: ((NarrationRun) -> Void)?
@@ -627,6 +628,7 @@ final class BookshelfModel {
                     // most the one that was in flight.
                     checkpointed = true
                     try await saveNow()
+                    onChapterCheckpoint?(bookID, index, audioURL)
                     try? FileManager.default.removeItem(at: segmentsDirectory)
                 }
                 try Task.checkCancellation()

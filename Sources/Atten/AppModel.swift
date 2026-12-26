@@ -157,6 +157,9 @@ final class AppModel {
                 narrationNotifier.narrationFinished(bookID: book.id, title: book.title)
             }
         }
+        self.bookshelf.onChapterCheckpoint = { [weak self] bookID, chapter, file in
+            self?.progressivePlayer.checkpoint(bookID: bookID, chapter: chapter, file: file)
+        }
         self.bookshelf.onSegmentReady = { [weak self] bookID, chapterIndex, segment in
             self?.progressivePlayer.receive(bookID: bookID, chapterIndex: chapterIndex, segment: segment)
         }
@@ -1122,6 +1125,7 @@ final class AppModel {
     private func start(_ track: PlaybackTrack, secondsBeforeEnd: TimeInterval? = nil, autoplay: Bool = true, position: Double = 0) {
         do {
             let player = try AVAudioPlayer(contentsOf: track.url)
+            if previousPlayback?.queue.current?.url == track.url { previousPlayback = nil }
             progressivePlayer.pause()
             audioPlayer?.stop()
             stopPlaybackTimer()

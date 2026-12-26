@@ -101,12 +101,43 @@ final class ProgressivePlayerTests: XCTestCase {
         XCTAssertEqual(player.state, .playing)
     }
 
+    func testSeekUsesCheckpointAfterSegmentCleanupAndIgnoresStaleCompletions() async throws {
+        let directory = try makeDirectory()
+        let player = ProgressivePlayer()
+        let id = UUID()
+        defer { player.stop() }
+        let first = try ListeningTests.silentAudio(seconds: 1, in: directory)
+        let second = try ListeningTests.silentAudio(seconds: 1, in: directory)
+        for (index, url) in [first, second].enumerated() {
+            player.receive(bookID: id, chapterIndex: 0, segment: SegmentReady(
+                url: url, timing: TimedSegment(index: index, text: "One.", start: Double(index), duration: 1, words: [])
+            ))
+        }
+        let chapter = try ListeningTests.silentAudio(seconds: 2, in: directory)
+        player.checkpoint(bookID: id, chapter: 0, file: chapter)
+        try FileManager.default.removeItem(at: first)
+        try FileManager.default.removeItem(at: second)
+        player.play()
+        player.seek(to: 1.2)
+        player.seek(to: 0.5)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(player.state, .playing)
+        XCTAssertGreaterThan(player.currentTime, 0.5)
+        player.pause()
+        let position = player.position
+        try FileManager.default.removeItem(at: chapter)
+        player.seek(to: 1.5)
+        XCTAssertEqual(player.position, position, "Unavailable sources must leave the active queue intact")
+    }
+
     func testHandoffReportsPositionAndClearsTheEngine() async throws {
         let player = ProgressivePlayer()
         let bookID = UUID()
-        let generator = ImmediateGenerator()
         let directory = try makeDirectory()
-        player.receive(bookID: bookID, chapterIndex: 0, segment: try await makeSegment(generator, in: directory, text: "One.", start: 0, duration: 1))
+        let file = try ListeningTests.silentAudio(seconds: 1, in: directory)
+        player.receive(bookID: bookID, chapterIndex: 0, segment: SegmentReady(
+            url: file, timing: TimedSegment(index: 0, text: "One.", start: 0, duration: 1, words: [])
+        ))
         player.seek(to: 0.4)
 
         let handoff = player.handoff()

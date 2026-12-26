@@ -154,6 +154,22 @@ final class ProgressiveReadAlongTests: XCTestCase {
         }
     }
 
+    func testReopeningThePreviousTitleDiscardsItsStaleReturnPosition() async throws {
+        let (model, directory) = try makeModel()
+        defer { model.prepareForTermination() }
+        let book = try await shelve(in: model, directory: directory, withAudio: true)
+        model.play(tracks: book.narrationTracks, atPosition: 1, autoplay: false)
+        try narrate(model, book: book, directory: directory)
+        model.togglePreparationAudio(for: book.id)
+        XCTAssertNotNil(model.previousPlaybackTitle)
+        model.listen(to: book)
+        model.pause()
+        model.seek(to: 4)
+        XCTAssertNil(model.previousPlaybackTitle)
+        model.returnToPreviousPlayback()
+        XCTAssertEqual(model.playbackPosition, 4, accuracy: 0.01)
+    }
+
     func testReturningToExistingAudioPreventsAnUnrequestedHandoff() async throws {
         let (model, directory) = try makeModel()
         defer { model.prepareForTermination() }

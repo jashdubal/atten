@@ -74,6 +74,14 @@ final class ProgressivePlayer {
     /// stale completion (from before a seek moved the queue) from the one
     /// that means the queue has genuinely run dry.
     private var lastScheduledIndex = -1
+    private var scheduleID = UUID()
+    private var checkpoints: [Int: URL] = [:]
+
+    func checkpoint(bookID: UUID, chapter: Int, file: URL) {
+        guard self.bookID == bookID else { return }
+        checkpoints[chapter] = file
+    }
+
     /// The timeline position at which the node's own clock last restarted —
     /// only a seek moves this, since a pause leaves the node's sample clock
     /// where it was.
@@ -99,7 +107,7 @@ final class ProgressivePlayer {
         duration = timeline.duration
         let index = timeline.placed.count - 1
         lastScheduledIndex = index
-        scheduleSegment(at: index, file: file)
+        schedule(file, from: 0, through: index)
         if state == .catchingUp {
             node.play()
             state = .playing
@@ -144,35 +152,38 @@ final class ProgressivePlayer {
         guard bookID != nil, !timeline.placed.isEmpty else { return }
         let target = min(max(0, time), duration)
         guard let index = timeline.index(at: target) else { return }
-        let resume = isPlaying
-        node.stop()
-        let entry = timeline.placed[index]
-        if let file = try? AVAudioFile(forReading: entry.url) {
-            let offset = max(0, target - entry.start)
-            let startFrame = AVAudioFramePosition((offset * file.processingFormat.sampleRate).rounded())
-            let remaining = file.length - startFrame
-            if remaining > 0 {
-                node.scheduleSegment(
-                    file, startingFrame: startFrame, frameCount: AVAudioFrameCount(remaining), at: nil,
-                    completionCallbackType: .dataPlayedBack
-                ) { [weak self] _ in
-                    Task { @MainActor in self?.handleFinished(index: index) }
+        // After checkpointing, a single chapter file replaces its temporary
+        // segments. Resolve every source before disturbing the playing queue.
+        var pending: [(AVAudioFile, AVAudioFramePosition, Int)] = []
+        var cursor = index
+        while cursor < timeline.placed.count && target < duration {
+            let entry = timeline.placed[cursor]
+            let chapter = checkpoints[entry.chapterIndex]
+            let start = entry.start - (chapter == nil ? 0 : entry.timing.start)
+            guard let file = try? AVAudioFile(forReading: chapter ?? entry.url),
+                  file.processingFormat == format else { return }
+            let offset = max(0, target - start)
+            let frame = AVAudioFramePosition((offset * file.processingFormat.sampleRate).rounded())
+            guard frame < file.length else { return }
+            if chapter != nil {
+                while cursor + 1 < timeline.placed.count,
+                      timeline.placed[cursor + 1].chapterIndex == entry.chapterIndex {
+                    cursor += 1
                 }
             }
+            pending.append((file, frame, cursor))
+            cursor += 1
         }
-        for later in (index + 1)..<timeline.placed.count { scheduleSegment(at: later) }
+        let resume = isPlaying
+        scheduleID = UUID()
+        node.stop()
+        for (file, frame, last) in pending { schedule(file, from: frame, through: last) }
         lastScheduledIndex = timeline.placed.count - 1
         anchor = target
         position = target
-        if resume {
-            if !engine.isRunning { try? engine.start() }
-            node.play()
-            state = .playing
-            startPolling()
-        } else {
-            state = .paused
-        }
-        onChange?()
+        state = .paused
+        stopPolling()
+        if resume { play() } else { onChange?() }
     }
 
     /// Ends progressive playback and returns where to resume — for the
@@ -191,15 +202,18 @@ final class ProgressivePlayer {
         reset()
     }
 
-    private func scheduleSegment(at index: Int, file: AVAudioFile? = nil) {
-        guard let file = file ?? (try? AVAudioFile(forReading: timeline.placed[index].url)) else { return }
-        node.scheduleFile(file, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
-            Task { @MainActor in self?.handleFinished(index: index) }
+    private func schedule(_ file: AVAudioFile, from frame: AVAudioFramePosition, through index: Int) {
+        let id = scheduleID
+        node.scheduleSegment(
+            file, startingFrame: frame, frameCount: AVAudioFrameCount(file.length - frame), at: nil,
+            completionCallbackType: .dataPlayedBack
+        ) { @Sendable [weak self] _ in
+            Task { @MainActor in self?.handleFinished(index: index, id: id) }
         }
     }
 
-    private func handleFinished(index: Int) {
-        guard index == lastScheduledIndex, state == .playing else { return }
+    private func handleFinished(index: Int, id: UUID) {
+        guard id == scheduleID, index == lastScheduledIndex, state == .playing else { return }
         node.pause()
         position = duration
         state = .catchingUp
@@ -228,6 +242,8 @@ final class ProgressivePlayer {
     }
 
     private func reset() {
+        scheduleID = UUID()
+        checkpoints.removeAll()
         stopPolling()
         node.stop()
         if engine.isRunning { engine.stop() }
