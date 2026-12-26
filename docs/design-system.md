@@ -59,6 +59,28 @@ and `PaletteAmbientContrastTests`: body text ≥ 4.5:1, large/label/accent text
 ≥ 3:1, both against the fixed palette and against the worst-case sampled
 `ambient` composite, in both appearances.
 
+#### Cadence palette
+
+Use warm white in light mode and deep slate in dark mode. The amber
+`signal` marks active speech, primary actions and focus. Use `signalInk`
+on filled primary buttons. Keep `accent` neutral for ordinary navigation.
+Use the separate `warning` role with a label or icon that conveys the state.
+
+| Role | Light | Dark |
+|---|---|---|
+| `bg` | `#F8F7F3` | `#192229` |
+| `surface1` | `#FFFFFF` | `#222D33` |
+| `text1` | `#141C21` | `#F3F7F9` |
+| `text2` | `#333E44` | `#B9C5CA` |
+| `text3` | `#49545B` | `#96A9B4` |
+| `signal` | `#974900` | `#FFC471` |
+| `signalInk` | `#FFFFFF` | `#302319` |
+| `surfaceMuted` | `#EDEAE4` | `#263D4B` |
+| `warning` | `#943927` | `#FFA28B` |
+
+Keep these values in the palette. Views use the semantic roles so they
+follow appearance changes, including during playback.
+
 ### Spacing — `AttenSpacing`
 
 Eight fixed steps: 4, 8, 12, 16, 24, 32, 48, 64 (`xxs` through `xxxl`, plus

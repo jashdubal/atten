@@ -217,13 +217,21 @@ final class ThemeTests: XCTestCase {
 
     func testLibraryPaletteUsesTheSpecifiedGroundAndRestrainedAccent() {
         let palette = AttenPalette.atten
-        XCTAssertEqual(palette.bg.dark, OKLCH(0.14, 0.008, 265).hex)
-        XCTAssertEqual(palette.surface1.dark, OKLCH(0.18, 0.01, 265).hex)
-        XCTAssertEqual(palette.text1.dark, OKLCH(0.97, 0, 0).hex)
-        XCTAssertEqual(palette.text2.dark, OKLCH(0.72, 0.01, 265).hex)
-        XCTAssertEqual(palette.text3.dark, OKLCH(0.52, 0.01, 265).hex)
-        XCTAssertEqual(palette.signal.dark, OKLCH(0.84, 0.13, 200).hex)
-        XCTAssertEqual(palette.signalInk.dark, OKLCH(0.18, 0.03, 220).hex)
+        let roles: [(String, AttenThemeColor, UInt, UInt)] = [
+            ("bg", palette.bg, 0xF8F7F3, 0x192229),
+            ("surface1", palette.surface1, 0xFFFFFF, 0x222D33),
+            ("text1", palette.text1, 0x141C21, 0xF3F7F9),
+            ("text2", palette.text2, 0x333E44, 0xB9C5CA),
+            ("text3", palette.text3, 0x49545B, 0x96A9B4),
+            ("signal", palette.signal, 0x974900, 0xFFC471),
+            ("signalInk", palette.signalInk, 0xFFFFFF, 0x302319),
+            ("surfaceMuted", palette.surfaceMuted, 0xEDEAE4, 0x263D4B),
+            ("warning", palette.warning, 0x943927, 0xFFA28B),
+        ]
+        for (name, role, light, dark) in roles {
+            XCTAssertEqual(role.light, light, "Light \(name)")
+            XCTAssertEqual(role.dark, dark, "Dark \(name)")
+        }
         XCTAssertEqual(palette.glass.darkAlpha, 0.55)
         XCTAssertEqual(palette.hairline.darkAlpha, 0.07)
         XCTAssertEqual(palette.success.dark, 0x73AC88)

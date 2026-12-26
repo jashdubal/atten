@@ -55,9 +55,7 @@ struct AttenThemeColor: Sendable, Equatable {
 /// one hue in the chrome and it is reserved for that: playing, generating, the
 /// current word, the primary button, and the focus ring. Nowhere else.
 ///
-/// The dark appearance is the designed one. The light side of each role keeps
-/// its hue and mirrors its lightness, far enough that every role holds at
-/// least the contrast its dark side has.
+/// Each text role on warm white keeps at least the contrast it has on slate.
 struct AttenPalette: Sendable, Equatable {
     // MARK: Chrome
 
@@ -131,26 +129,26 @@ extension AttenPalette {
 
 extension AttenPalette {
     static let atten = AttenPalette(
-        bg: AttenThemeColor(light: OKLCH(0.975, 0.004, 265), dark: OKLCH(0.14, 0.008, 265)),
-        surface1: AttenThemeColor(light: OKLCH(0.995, 0.003, 265), dark: OKLCH(0.18, 0.01, 265)),
+        bg: AttenThemeColor(0xF8F7F3, 0x192229),
+        surface1: AttenThemeColor(0xFFFFFF, 0x222D33),
         glass: AttenThemeColor(
             light: OKLCH(0.98, 0.005, 265, alpha: 0.6),
             dark: OKLCH(0.20, 0.01, 265, alpha: 0.55)
         ),
         hairline: AttenThemeColor(light: OKLCH(0, 0, 0, alpha: 0.08), dark: OKLCH(1, 0, 0, alpha: 0.07)),
-        text1: AttenThemeColor(light: OKLCH(0.14, 0.01, 265), dark: OKLCH(0.97, 0, 0)),
-        text2: AttenThemeColor(light: OKLCH(0.41, 0.01, 265), dark: OKLCH(0.72, 0.01, 265)),
-        text3: AttenThemeColor(light: OKLCH(0.58, 0.01, 265), dark: OKLCH(0.52, 0.01, 265)),
-        // Light signal sits below the brief's 0.62 so signalInk on it clears
-        // 4.5:1; at 0.62 a primary button's label was 3.4:1.
-        signal: AttenThemeColor(light: OKLCH(0.55, 0.12, 210), dark: OKLCH(0.84, 0.13, 200)),
-        signalInk: AttenThemeColor(light: OKLCH(0.99, 0.01, 220), dark: OKLCH(0.18, 0.03, 220)),
-        surfaceMuted: AttenThemeColor(light: OKLCH(0.93, 0.005, 265), dark: OKLCH(0.23, 0.01, 265)),
+        text1: AttenThemeColor(0x141C21, 0xF3F7F9),
+        text2: AttenThemeColor(0x333E44, 0xB9C5CA),
+        text3: AttenThemeColor(0x49545B, 0x96A9B4),
+        // Amber needs a darker shade on warm white for thin word markers
+        // and focus rings. Pair each button fill with its own label colour.
+        signal: AttenThemeColor(0x974900, 0xFFC471),
+        signalInk: AttenThemeColor(0xFFFFFF, 0x302319),
+        surfaceMuted: AttenThemeColor(0xEDEAE4, 0x263D4B),
         glassHighlight: AttenThemeColor(light: OKLCH(1, 0, 0, alpha: 0.08), dark: OKLCH(1, 0, 0, alpha: 0.08)),
         glassShadow: AttenThemeColor(light: OKLCH(0, 0, 0, alpha: 0.12), dark: OKLCH(0, 0, 0, alpha: 0.45)),
         shadow: AttenThemeColor(light: OKLCH(0, 0, 0), dark: OKLCH(0, 0, 0)),
         success: AttenThemeColor(0x177A50, 0x73AC88),
-        warning: AttenThemeColor(0x8A5A12, 0xC7AA72),
+        warning: AttenThemeColor(0x943927, 0xFFA28B),
         destructive: AttenThemeColor(0xB42346, 0xE28585),
         readerInk: AttenThemeColor(0x2A2721, 0xDCDCDC),
         readerInkMuted: AttenThemeColor(0x6A6459, 0xA6A6A6),
