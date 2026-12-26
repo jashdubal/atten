@@ -71,7 +71,9 @@ public struct ProgressiveTimeline: Sendable {
         NarrationTimings(segments: placed.enumerated().map { index, entry in
             TimedSegment(
                 index: index, text: entry.timing.text, start: entry.start,
-                duration: entry.timing.duration, words: entry.timing.words
+                duration: entry.timing.duration, words: entry.timing.words,
+                paragraphSeparator: index > 0 && placed[index - 1].chapterIndex == entry.chapterIndex
+                    ? entry.timing.paragraphSeparator : nil
             )
         })
     }
