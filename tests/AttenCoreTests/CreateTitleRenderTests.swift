@@ -35,6 +35,16 @@ final class CreateTitleRenderTests: XCTestCase {
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: workspace)
         }
+        XCTAssertEqual(CreateStatusFooter(flow: model.createFlow).status, "0 WORDS")
+        for dark in [false, true] {
+            let entry = try await renderImage(
+                CreateWorkspace(model: model, backTitle: "Library", leave: {}),
+                dark: dark, size: CGSize(width: 960, height: 700)
+            )
+            try write(entry, to: renderDir.appendingPathComponent("studio-entry-\(dark ? "dark" : "light").png"))
+        }
+        model.createFlow.text = "First"
+        XCTAssertTrue(CreateStatusFooter(flow: model.createFlow).status.hasPrefix("1 WORD · "))
         model.createFlow.text = CreateFlowModel.sampleText
         XCTAssertEqual(model.createFlow.state, .editing)
 

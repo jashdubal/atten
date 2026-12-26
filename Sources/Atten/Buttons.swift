@@ -3,7 +3,7 @@ import SwiftUI
 
 // Atten has three kinds of button and no others.
 //
-// - Primary: the one thing a screen is for. Signal-filled, 40pt. At most one
+// - Primary: the one thing a screen is for. High contrast, 40pt. At most one
 //   on a screen, and when it cannot be pressed it says why.
 // - Secondary: a real action that is not the point of the screen. Glass,
 //   32pt.
@@ -22,15 +22,17 @@ struct AttenPrimaryButtonStyle: PrimitiveButtonStyle {
     /// reason is a puzzle; this is the answer to it. Under rather than beside,
     /// so it never takes width from a button that was given a fixed one.
     var disabledReason: String?
+    var monochrome = false
 
     func makeBody(configuration: Configuration) -> some View {
-        AttenPrimaryButtonBody(configuration: configuration, disabledReason: disabledReason)
+        AttenPrimaryButtonBody(configuration: configuration, disabledReason: disabledReason, monochrome: monochrome)
     }
 }
 
 private struct AttenPrimaryButtonBody: View {
     let configuration: PrimitiveButtonStyleConfiguration
     let disabledReason: String?
+    let monochrome: Bool
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
@@ -42,11 +44,12 @@ private struct AttenPrimaryButtonBody: View {
                     // Disabled, only the fill dims. `signalInk` dimmed with
                     // it all but vanished; `text1` holds 3:1 on the dimmed
                     // fill in both appearances.
-                    .foregroundStyle(isEnabled ? AttenColor.signalInk : AttenColor.text1)
+                    .foregroundStyle(isEnabled ? (monochrome ? AttenColor.bg : AttenColor.signalInk) : AttenColor.text1)
                     .padding(.horizontal, AttenSpacing.md)
                     .frame(minHeight: 40)
                     .background(
-                        AttenColor.signal.opacity(isEnabled ? 1 : AttenState.disabledOpacity),
+                        monochrome ? AttenColor.text1.opacity(isEnabled ? 1 : 0.12)
+                            : AttenColor.signal.opacity(isEnabled ? 1 : AttenState.disabledOpacity),
                         in: RoundedRectangle(cornerRadius: AttenRadius.control, style: .continuous)
                     )
                     .contentShape(Rectangle())

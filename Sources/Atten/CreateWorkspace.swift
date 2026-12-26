@@ -11,11 +11,18 @@ struct CreateWorkspace: View {
             HStack {
                 AttenBackButton(title: backTitle, action: leave)
                 Spacer()
+                Label("Studio", systemImage: "waveform")
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .textCase(.uppercase)
+                    .tracking(1.2)
+                    .foregroundStyle(AttenColor.text2)
+                    .accessibilityAddTraits(.isHeader)
             }
             .padding(.horizontal, 24).padding(.vertical, 12)
             .opacity(model.createFlow.isDropTargeted ? 0.4 : 1)
-            Divider()
+            Rectangle().fill(AttenColor.hairline).frame(height: 1)
             CreateView(model: model)
         }
+        .background(AttenColor.bg)
     }
 }

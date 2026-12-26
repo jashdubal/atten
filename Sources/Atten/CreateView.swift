@@ -21,7 +21,7 @@ struct CreateView: View {
                 editor
                     .transition(.opacity)
             case .done:
-                CreateDoneStage(flow: flow, book: flow.finishedBookID.flatMap(model.bookshelf.book(id:)))
+                CreateDoneStage(model: model, flow: flow, book: flow.finishedBookID.flatMap(model.bookshelf.book(id:)))
                     .transition(.opacity)
             }
         }
@@ -61,90 +61,94 @@ struct CreateView: View {
 
 private struct CreateEmptyStage: View {
     @Bindable var flow: CreateFlowModel
-    @Environment(\.attenReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(spacing: AttenSpacing.lg) {
+        VStack(alignment: .leading, spacing: AttenSpacing.lg) {
             dropTarget
-            VStack(spacing: AttenSpacing.md) {
-                HStack(spacing: AttenSpacing.xs) {
-                    Button("Import file", systemImage: "doc", action: flow.openImportPanel)
-                        .keyboardShortcut("i")
-                    Button("Paste", systemImage: "doc.on.clipboard", action: flow.paste)
-                    Button("Start writing", systemImage: "pencil", action: flow.startWriting)
-                }
-                .buttonStyle(AttenSecondaryButtonStyle())
-                .disabled(flow.importingName != nil)
-
-                Text(CreateFlowModel.formats)
-                    .attenText(.label)
-                    .foregroundStyle(AttenColor.text3)
-
-                Button("Try a sample", action: flow.loadSample)
-                    .buttonStyle(AttenTertiaryButtonStyle())
-                    .disabled(flow.importingName != nil)
+            HStack(spacing: AttenSpacing.sm) {
+                actions
+                Spacer()
+                sample
             }
+            .disabled(flow.importingName != nil)
             .opacity(flow.isDropTargeted ? 0.4 : 1)
+            if let failure = flow.errorMessage, flow.importingName == nil {
+                Text(failure)
+                    .attenText(.callout)
+                    .foregroundStyle(AttenColor.destructive)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .frame(maxWidth: 560)
+        .frame(maxWidth: 840)
         .padding(AttenSpacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            // The rest of the window dims while a document is over it.
-            AttenColor.scrim
-                .opacity(flow.isDropTargeted ? 0.18 : 0)
-                .ignoresSafeArea()
-        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        Button("Import file", systemImage: "arrow.down.doc", action: flow.openImportPanel)
+            .buttonStyle(AttenPrimaryButtonStyle(monochrome: true))
+            .keyboardShortcut("i")
+        Button("Paste", systemImage: "doc.on.clipboard", action: flow.paste)
+            .buttonStyle(AttenSecondaryButtonStyle())
+        Button("Start writing", systemImage: "pencil", action: flow.startWriting)
+            .buttonStyle(AttenSecondaryButtonStyle())
+    }
+
+    private var sample: some View {
+        Button("Try a sample", action: flow.loadSample)
+            .buttonStyle(AttenTertiaryButtonStyle())
     }
 
     private var dropTarget: some View {
         let shape = RoundedRectangle(cornerRadius: AttenRadius.panel, style: .continuous)
-        return VStack(spacing: AttenSpacing.sm) {
-            Image(systemName: "arrow.down.doc")
-                .font(.system(size: 30, weight: .light))
-                .foregroundStyle(flow.isDropTargeted ? AttenColor.signal : AttenColor.text3)
-            Text("Drop a document.")
-                .attenText(.title2)
+        let paper = scheme == .dark ? AttenColor.printInk : AttenColor.printPaper
+        return VStack(alignment: .leading, spacing: AttenSpacing.md) {
+            Label("New narration", systemImage: "waveform")
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .textCase(.uppercase)
+                .tracking(1)
+                .foregroundStyle(AttenColor.text2)
+            Text(flow.importingName != nil ? "Importing…" : flow.isDropTargeted ? "Release to import" : "Drop a document")
+                .font(.system(size: 46, weight: .medium))
+                .tracking(-1.6)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .foregroundStyle(AttenColor.text1)
             if let name = flow.importingName {
                 HStack(spacing: AttenSpacing.xs) {
                     ProgressView().controlSize(.small)
-                    Text(name)
-                        .attenText(.label)
-                        .foregroundStyle(AttenColor.text2)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    Text(name).lineLimit(1).truncationMode(.middle)
                 }
-            } else if let failure = flow.errorMessage {
-                Text(failure)
-                    .attenText(.callout)
-                    .foregroundStyle(AttenColor.destructive)
-                    .multilineTextAlignment(.center)
+            } else {
+                Text(CreateFlowModel.formats)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(AttenColor.text2)
             }
         }
-        .padding(AttenSpacing.lg)
-        .frame(maxWidth: .infinity)
-        .frame(height: 260)
-        .background(AttenColor.surface1, in: shape)
-        .overlay {
-            shape.strokeBorder(AttenColor.hairline, lineWidth: 1)
+        .padding(AttenSpacing.xl)
+        .frame(maxWidth: .infinity, minHeight: 276, alignment: .leading)
+        .background {
+            LibraryPrint(plate: scheme == .dark ? .panorama : .daylight)
+                .overlay {
+                    LinearGradient(stops: [
+                        .init(color: paper, location: 0.25),
+                        .init(color: paper.opacity(0.82), location: 0.54),
+                        .init(color: paper.opacity(0), location: 0.78)
+                    ], startPoint: .leading, endPoint: .trailing)
+                }
         }
+        .clipShape(shape)
         .overlay {
-            shape.strokeBorder(AttenColor.signal, lineWidth: 1.5)
-                .opacity(flow.isDropTargeted ? 1 : 0)
+            shape.strokeBorder(flow.isDropTargeted ? AttenColor.text1 : AttenColor.hairline,
+                               lineWidth: flow.isDropTargeted ? 2 : 1)
         }
-        .shadow(color: AttenColor.signal.opacity(flow.isDropTargeted ? 0.35 : 0), radius: 24)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 }
 
 // MARK: - Editor
-
-/// About 68 characters of the reading face, which is where the editor holds
-/// its text; the title and status share the same column.
-private let createEditorColumnWidth = ("0" as NSString)
-    .size(withAttributes: [.font: AttenTextStyle.reading.nsFont]).width * 68
 
 private struct CreateEditorColumn: View {
     @Bindable var model: AppModel
@@ -157,12 +161,13 @@ private struct CreateEditorColumn: View {
         VStack(spacing: 0) {
             TextField("Title", text: $flow.title, prompt: Text(flow.resolvedTitle.isEmpty ? "Untitled" : flow.resolvedTitle).foregroundStyle(AttenColor.text3))
                 .textFieldStyle(.plain)
-                .attenText(.title1)
+                .font(.system(size: 34, weight: .medium))
+                .tracking(-0.9)
                 .foregroundStyle(AttenColor.text1)
                 .disabled(isLocked)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .frame(maxWidth: createEditorColumnWidth, alignment: .leading)
+                .frame(maxWidth: AlignedTextEditor.columnWidth, alignment: .leading)
                 .padding(.horizontal, AttenSpacing.lg)
                 .padding(.top, AttenSpacing.xl)
                 .accessibilityLabel("Title")
@@ -190,8 +195,8 @@ struct CreateStatusFooter: View {
     var body: some View {
         Text(status)
             .attenText(.label)
-            .foregroundStyle(AttenColor.text3)
-            .frame(maxWidth: createEditorColumnWidth, alignment: .leading)
+            .foregroundStyle(AttenColor.text2)
+            .frame(maxWidth: AlignedTextEditor.columnWidth, alignment: .leading)
             .padding(.horizontal, AttenSpacing.lg)
             .padding(.vertical, AttenSpacing.sm)
             // Clear of the player's ring, which floats at the bottom.
@@ -199,11 +204,10 @@ struct CreateStatusFooter: View {
             .accessibilityLabel(status.lowercased())
     }
 
-    private var status: String {
-        var parts = [
-            ListenEstimator.wordsLabel(flow.wordCount),
-            ListenEstimator.listenLabel(flow.listenDuration),
-        ]
+    var status: String {
+        let words = flow.wordCount
+        var parts = [words == 1 ? "1 WORD" : ListenEstimator.wordsLabel(words)]
+        if words > 0 { parts.append(ListenEstimator.listenLabel(flow.listenDuration)) }
         if flow.isSaved { parts.append("SAVED") }
         return parts.joined(separator: " · ")
     }
@@ -212,6 +216,7 @@ struct CreateStatusFooter: View {
 // MARK: - Done
 
 private struct CreateDoneStage: View {
+    let model: AppModel
     let flow: CreateFlowModel
     let book: BookRecord?
     @Environment(\.attenReduceMotion) private var reduceMotion
@@ -220,8 +225,17 @@ private struct CreateDoneStage: View {
     var body: some View {
         VStack {
             if let book {
-                GeneratedCover(title: book.title, contentHash: book.contentHash ?? book.title)
-                    .frame(width: 220)
+                Group {
+                    if let cover = model.bookshelf.covers.cover(for: book.id) {
+                        Image(nsImage: cover).resizable().scaledToFill()
+                    } else {
+                        LibraryJacket(title: book.title, seed: AttenCore.LibraryItem.book(book).coverSeedKey,
+                                      source: book.author ?? book.format.displayName, isPlaying: false)
+                    }
+                }
+                    .frame(width: 220, height: 220 / AttenMetrics.coverAspectRatio)
+                    .clipShape(RoundedRectangle(cornerRadius: AttenRadius.cover))
+                    .task(id: book.id) { await model.bookshelf.covers.load(book) }
                     .attenMatchedCover(book.id)
                     .shadow(color: AttenColor.shadow.opacity(0.3), radius: 30, y: 16)
                     .scaleEffect(hasLanded || reduceMotion ? 1 : 0.92)

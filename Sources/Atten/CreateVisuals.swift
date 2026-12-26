@@ -8,6 +8,7 @@ struct VoiceWaveformAvatar: View {
     let profile: VoiceProfile
     var size: CGFloat = 44
     var isSpeaking = false
+    var monochrome = false
 
     @Environment(\.attenReduceMotion) private var reduceMotion
 
@@ -24,7 +25,7 @@ struct VoiceWaveformAvatar: View {
     }
 
     var body: some View {
-        let colour = AttenColor.voice(hue: profile.hue)
+        let colour = monochrome ? AttenColor.text1 : AttenColor.voice(hue: profile.hue)
         let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
         TimelineView(.animation(paused: !isSpeaking || reduceMotion)) { context in
             let phase = context.date.timeIntervalSinceReferenceDate * 6
@@ -79,7 +80,7 @@ struct GenerationWaveform: View {
         }
         ZStack {
             bars.foregroundStyle(AttenColor.text3.opacity(0.35))
-            bars.foregroundStyle(AttenColor.signal)
+            bars.foregroundStyle(AttenColor.text1)
                 .mask(alignment: .leading) {
                     Rectangle()
                         .scaleEffect(x: min(1, max(0, fraction)), anchor: .leading)
