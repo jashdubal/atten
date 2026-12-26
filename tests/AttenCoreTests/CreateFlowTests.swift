@@ -122,6 +122,60 @@ final class CreateFlowTests: XCTestCase {
         XCTFail("narration did not finish")
     }
 
+    func testImportPreservesDraftWhenItsSourceCannotBeWritten() async throws {
+        let directories = AppDirectories(applicationSupport: root)
+        try directories.prepare()
+        let backup = root.appendingPathComponent("SourcesBackup")
+        try FileManager.default.moveItem(at: directories.bookSources, to: backup)
+        try Data().write(to: directories.bookSources)
+        try await checkReplacement(blockedPath: directories.bookSources) {
+            try FileManager.default.moveItem(at: backup, to: directories.bookSources)
+        }
+    }
+
+    func testImportWaitsForTheLibraryIndexAndRetriesWithoutDuplicates() async throws {
+        let index = AppDirectories(applicationSupport: root).booksFile
+        // A directory at the file path prevents atomic replacement of the index.
+        try FileManager.default.createDirectory(at: index, withIntermediateDirectories: true)
+        try await checkReplacement(blockedPath: index) {}
+    }
+
+    private func checkReplacement(blockedPath: URL, restore: () throws -> Void) async throws {
+        let incoming = root.appendingPathComponent("Incoming.txt")
+        try "Incoming text.".write(to: incoming, atomically: true, encoding: .utf8)
+        flow.title = "Original"
+        flow.text = "Only in the editor."
+        try await importText(incoming)
+        XCTAssertEqual(flow.title, "Original")
+        XCTAssertEqual(flow.text, "Only in the editor.")
+        XCTAssertFalse(flow.isSaved)
+        XCTAssertNotNil(flow.failure)
+        XCTAssertEqual(flow.state, .editing)
+
+        try FileManager.default.removeItem(at: blockedPath)
+        try restore()
+        try await importText(incoming)
+        XCTAssertNil(flow.failure)
+        XCTAssertEqual(flow.text, "Incoming text.")
+        flow.saveNow()
+        try await model.bookshelf.flushPersistence()
+        let index = AppDirectories(applicationSupport: root).booksFile
+        let drafts = try await BookLibraryStore(fileURL: index).load()
+        XCTAssertEqual(drafts.count, 2)
+        let original = try XCTUnwrap(drafts.first { $0.title == "Original" })
+        XCTAssertEqual(try String(contentsOf: original.sourceURL, encoding: .utf8), "Only in the editor.")
+        XCTAssertTrue(drafts.contains { $0.chapters.first?.text == "Incoming text." })
+    }
+
+    private func importText(_ file: URL) async throws {
+        flow.importDocument(from: file)
+        for _ in 0..<300 {
+            if flow.importingName == nil { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("Import did not finish")
+    }
+
     func testStatesRunFromEmptyThroughEditing() {
         XCTAssertEqual(flow.state, .empty)
         flow.startWriting()

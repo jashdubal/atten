@@ -1083,8 +1083,13 @@ final class BookshelfModel {
         try await enqueueSave().value
     }
 
-    func flushPersistence() async throws {
+    /// Wait for the current library snapshot without flushing unrelated playback positions.
+    func waitForLibrarySave() async throws {
         try await pendingSave?.value
+    }
+
+    func flushPersistence() async throws {
+        try await waitForLibrarySave()
         await positionUpdate?.value
         try await positions.flush()
     }
