@@ -198,7 +198,8 @@ The document target reuses the Library contour print. Keep its supported
 formats and import actions visible while idle. Use the ink and paper
 variant of the primary button for Import and Generate. Disabled actions
 retain their reason. Use the monochrome waveform for the selected narrator
-and keep voice colors available in the casting sheet.
+and in the casting sheet. Give preview its own corner, separate from the
+selection checkmark. Keep model availability visible below the description.
 
 Align the draft title, native text editor and save status to a common
 680-point column. The editor uses 19-point system type on a 30-point line.

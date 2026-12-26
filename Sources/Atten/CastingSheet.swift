@@ -38,11 +38,16 @@ struct CastingSheet: View {
     }
 
     var body: some View {
+        let voices = filtered
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Narrator")
                     .attenText(.title2)
                     .foregroundStyle(AttenColor.text1)
+                    .accessibilityAddTraits(.isHeader)
+                Text(voices.count == 1 ? "1 voice" : "\(voices.count) voices")
+                    .font(AttenTypography.callout.monospacedDigit())
+                    .foregroundStyle(AttenColor.text2)
                 Spacer()
                 Button("Done") { dismiss() }
                     .buttonStyle(AttenTertiaryButtonStyle())
@@ -64,7 +69,7 @@ struct CastingSheet: View {
             Rectangle().fill(AttenColor.hairline).frame(height: 1)
 
             ScrollView {
-                if filtered.isEmpty {
+                if voices.isEmpty {
                     Text("No voices")
                         .attenText(.callout)
                         .foregroundStyle(AttenColor.text2)
@@ -75,7 +80,7 @@ struct CastingSheet: View {
                         columns: [GridItem(.adaptive(minimum: 210), spacing: AttenSpacing.sm)],
                         spacing: AttenSpacing.sm
                     ) {
-                        ForEach(filtered) { voice in
+                        ForEach(voices) { voice in
                             CastingCard(
                                 model: model,
                                 voice: voice,
@@ -110,30 +115,38 @@ struct CastingCard: View {
         let shape = RoundedRectangle(cornerRadius: AttenRadius.card, style: .continuous)
         let isPlaying = model.isPlaying && model.activeAudioURL == (previewFlow.map { $0.previewURL(for: voice) } ?? model.voicePreviewURL(voice))
         let requiredModelID = model.requiredModelID(for: voice.id)
+        let detail = requiredModelID.map { model.library.needsDownloadLabel(for: $0) } ?? voice.provider
         Button(action: choose) {
             VStack(alignment: .leading, spacing: AttenSpacing.sm) {
-                HStack(alignment: .top) {
-                    VoiceWaveformAvatar(profile: profile, size: 40, isSpeaking: isPlaying)
-                    Spacer()
+                HStack(spacing: AttenSpacing.xs) {
+                    VoiceWaveformAvatar(profile: profile, size: 40, isSpeaking: isPlaying, monochrome: true)
                     if isSelected {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 12, weight: .semibold))
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(AttenTypography.title2)
                             .foregroundStyle(AttenColor.text1)
                     }
+                    Spacer()
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(profile.displayName)
-                        .attenText(.body)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(AttenColor.text1)
-                    Text(requiredModelID.map { "\(profile.descriptor) · \(model.library.needsDownloadLabel(for: $0))" } ?? profile.descriptor)
+                VStack(alignment: .leading, spacing: AttenSpacing.xxs) {
+                    HStack(alignment: .firstTextBaseline, spacing: AttenSpacing.xs) {
+                        Text(profile.displayName)
+                            .attenText(.body)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(AttenColor.text1)
+                        Spacer(minLength: 0)
+                        Text(profile.gender)
+                            .attenText(.callout)
+                            .foregroundStyle(AttenColor.text2)
+                    }
+                    Text(profile.descriptor)
                         .attenText(.callout)
                         .foregroundStyle(AttenColor.text2)
                         .lineLimit(2, reservesSpace: true)
+                    Text(detail)
+                        .attenText(.label)
+                        .foregroundStyle(AttenColor.text2)
+                        .lineLimit(2)
                 }
-                Text(profile.gender)
-                    .attenText(.label)
-                    .foregroundStyle(AttenColor.text3)
             }
             .padding(AttenSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -148,7 +161,9 @@ struct CastingCard: View {
         .attenFocusRing(cornerRadius: AttenRadius.card)
         .onHover { isHovering = $0 }
         .animation(.easeOut(duration: AttenMotion.hover), value: isHovering)
-        .overlay(alignment: .bottomTrailing) {
+        .accessibilityLabel("\(profile.displayName), \(profile.gender), \(profile.descriptor), \(detail)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .overlay(alignment: .topTrailing) {
             // Until its model is here the voice can't speak, so the slot
             // Preview will take offers the download instead.
             Group {
@@ -158,9 +173,8 @@ struct CastingCard: View {
                     PreviewButton(model: model, flow: previewFlow, voice: voice, showsTitle: false)
                 }
             }
-            .padding(AttenSpacing.sm)
+            .frame(height: 40)
+            .padding(AttenSpacing.md)
         }
-        .accessibilityLabel("\(profile.displayName), \(profile.descriptor)")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
