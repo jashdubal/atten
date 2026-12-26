@@ -34,17 +34,18 @@ struct BookDetailView: View {
     }
 
     var body: some View {
-        Group {
+        GeometryReader { geometry in
+            let compact = Self.usesCompactHeader(width: geometry.size.width)
             // `ImageRenderer` draws nothing inside a `ScrollView`; see
             // `attenIsOffscreenRender`.
             if isOffscreenRender {
-                page.fixedSize(horizontal: false, vertical: true)
+                page(compact: compact).fixedSize(horizontal: false, vertical: true)
                     .frame(maxHeight: .infinity, alignment: .top)
             } else {
-                ScrollView { page }
+                ScrollView { page(compact: compact) }
             }
         }
-        .background(AttenBackdrop())
+        .background(AttenColor.bg)
         .navigationTitle(book.title)
         .task(id: book.id) { await shelf.covers.load(book) }
         .sheet(isPresented: $isCasting, onDismiss: applyCast) {
@@ -88,16 +89,24 @@ struct BookDetailView: View {
         }
     }
 
-    private var page: some View {
+    static func usesCompactHeader(width: CGFloat) -> Bool {
+        // At full size leave the voice picker at least 440 points beside the jacket.
+        width < 760
+    }
+
+    private func page(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: AttenSpacing.lg) {
-            AttenBackButton(title: "Library") { model.goBack() }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            header
+            HStack {
+                AttenBackButton(title: "Library") { model.goBack() }
+                Spacer()
+                actionsMenu
+            }
+            header(compact: compact)
             LibraryStatusArea(shelf: shelf, showsPreparation: false)
             if !book.sourceExists { missingSourceNotice }
             chapterList
         }
-        .padding(.horizontal, AttenSpacing.xl)
+        .padding(.horizontal, compact ? AttenSpacing.md : AttenSpacing.xl)
         .padding(.vertical, AttenSpacing.lg)
         .attenScrollPadding()
         .frame(maxWidth: 1120, alignment: .topLeading)
@@ -106,57 +115,80 @@ struct BookDetailView: View {
 
     private var isPlayingBook: Bool { model.playingBook?.id == book.id && model.isPlaying }
 
-    /// The Library card's cover, at the size of a page rather than a shelf,
-    /// under the same matched id so opening a card carries its cover here.
-    private var header: some View {
-        HStack(alignment: .top, spacing: AttenSpacing.xl) {
-            BookJacket(
-                book: book,
-                cover: shelf.covers.cover(for: book.id),
-                height: 240,
-                dominantColor: shelf.covers.dominantColor(for: book.id),
-                isPlaying: isPlayingBook
-            )
-            .attenMatchedCover(book.id)
-
-            VStack(alignment: .leading, spacing: AttenSpacing.lg) {
-                HStack(alignment: .top, spacing: AttenSpacing.sm) {
-                    titleBlock
-                    actionsMenu
-                }
-                controls
-                BookNarratorCard(model: model, book: book, isLocked: progress != nil) { isCasting = true }
-                    .frame(maxWidth: 520, alignment: .leading)
+    /// Keep the narrator and actions at full width on a narrow page.
+    @ViewBuilder private func header(compact: Bool) -> some View {
+        if compact {
+            HStack(alignment: .center, spacing: AttenSpacing.md) {
+                jacket(height: 156)
+                titleBlock(compact: true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            controls
+            narrator
+        } else {
+            HStack(alignment: .center, spacing: AttenSpacing.xl) {
+                jacket(height: 336)
+                VStack(alignment: .leading, spacing: AttenSpacing.lg) {
+                    titleBlock(compact: false)
+                    controls
+                    narrator
+                }
+            }
         }
     }
 
-    /// Author, then counts. A generated cover already prints the format on
-    /// its face, so it is named here only beside real art — as the Library
-    /// card does.
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: AttenSpacing.xs) {
+    private var narrator: some View {
+        BookNarratorCard(model: model, book: book, isLocked: progress != nil) { isCasting = true }
+    }
+
+    /// Use the same key, label and matched transition as the shelf, including
+    /// for records whose content hash hasn't been filled in yet.
+    private func jacket(height: CGFloat) -> some View {
+        Group {
+            if let cover = shelf.covers.cover(for: book.id) {
+                BookJacket(
+                    book: book, cover: cover, height: height,
+                    dominantColor: shelf.covers.dominantColor(for: book.id)
+                )
+            } else {
+                let shape = RoundedRectangle(cornerRadius: AttenRadius.cover, style: .continuous)
+                LibraryJacket(
+                    title: book.title,
+                    seed: AttenCore.LibraryItem.book(book).coverSeedKey,
+                    source: book.author ?? book.format.displayName,
+                    isPlaying: isPlayingBook
+                )
+                .frame(width: height * AttenMetrics.coverAspectRatio, height: height)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(AttenColor.hairline, lineWidth: 0.5))
+            }
+        }
+        .attenMatchedCover(book.id)
+    }
+
+    private func titleBlock(compact: Bool) -> some View {
+        let words = book.wordCount
+        let details = [
+            book.format.displayName,
+            "\(words.formatted()) \(words == 1 ? "word" : "words")",
+            book.bookmarks.isEmpty ? nil : "\(book.bookmarks.count) bookmark\(book.bookmarks.count == 1 ? "" : "s")",
+        ].compactMap { $0 }
+        return VStack(alignment: .leading, spacing: AttenSpacing.xs) {
+            Text(details.joined(separator: "  ·  "))
+                .attenText(.label)
+                .foregroundStyle(AttenColor.text2)
+                .fixedSize(horizontal: false, vertical: true)
             Text(book.title)
-                .attenText(.title1)
+                .font(.system(size: compact ? 28 : 44, weight: .medium))
+                .tracking(compact ? -0.6 : -1.2)
                 .foregroundStyle(AttenColor.text1)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(
-                [
-                    book.author,
-                    shelf.covers.cover(for: book.id) == nil ? nil : book.format.displayName,
-                    "\(book.chapters.count) \(book.format.sectionNoun.lowercased())\(book.chapters.count == 1 ? "" : "s")",
-                    "\(book.wordCount.formatted()) words",
-                    book.bookmarks.isEmpty
-                        ? nil
-                        : "\(book.bookmarks.count) bookmark\(book.bookmarks.count == 1 ? "" : "s")",
-                ]
-                .compactMap { $0 }
-                .joined(separator: " · ")
-            )
-            .attenText(.body)
-            .foregroundStyle(AttenColor.text2)
-            .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if let author = book.author {
+                Text(author)
+                    .attenText(.body)
+                    .foregroundStyle(AttenColor.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -184,8 +216,9 @@ struct BookDetailView: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(AttenColor.textPrimary)
-                .frame(width: 28, height: 24)
-                .background(AttenColor.surface.opacity(0.92), in: RoundedRectangle(cornerRadius: 4))
+                .frame(width: 32, height: 32)
+                .background(AttenColor.surface1, in: Circle())
+                .overlay(Circle().strokeBorder(AttenColor.hairline))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -226,45 +259,62 @@ struct BookDetailView: View {
             ? "Resume Preparation" : "Prepare Audio"
     }
 
-    /// Signal belongs to voice, so only Listen is primary; preparing audio
-    /// is a secondary action until there is something to hear.
+    private var listeningAndReading: some View {
+        HStack(spacing: AttenSpacing.sm) {
+            if progress != nil, model.progressivePlayer.bookID == book.id,
+               model.progressivePlayer.duration > 0 {
+                let playing = model.progressivePlayer.isPlaying
+                Button(playing ? "Pause" : "Listen", systemImage: playing ? "pause.fill" : "play.fill") {
+                    model.togglePreparationAudio(for: book.id)
+                }
+                .buttonStyle(BookActionStyle())
+                .attenFocusRing(cornerRadius: 21)
+                .help("Listen to the available audio while preparation continues.")
+                .accessibilityLabel(playing ? "Pause \(book.title)" : "Listen to \(book.title)")
+                .accessibilityHint(playing ? "Preparation continues while paused." : "Plays the prepared portion while narration continues.")
+            } else {
+                primaryButton
+            }
+
+            Button(
+                book.lastLocation == nil ? "Read" : "Resume",
+                systemImage: "book",
+                action: openReader
+            )
+            .buttonStyle(AttenSecondaryButtonStyle())
+            .disabled(!book.sourceExists)
+        }
+    }
+
+    private var preparationActions: some View {
+        HStack(spacing: AttenSpacing.sm) {
+            if progress != nil {
+                Button("Stop", systemImage: "stop.fill") { shelf.cancelNarration() }
+                    .buttonStyle(AttenSecondaryButtonStyle())
+            }
+            if book.hasBookAudio && book.needsPreparation {
+                Button("Listen to Existing Audio") { model.listen(to: book) }
+                    .buttonStyle(AttenSecondaryButtonStyle())
+            }
+        }
+    }
+
     private var controls: some View {
-        VStack(alignment: .leading, spacing: AttenSpacing.md) {
-            HStack(spacing: AttenSpacing.sm) {
-                if progress != nil, model.progressivePlayer.bookID == book.id,
-                   model.progressivePlayer.duration > 0 {
-                    let playing = model.progressivePlayer.isPlaying
-                    Button(playing ? "Pause" : "Listen", systemImage: playing ? "pause.fill" : "play.fill") {
-                        model.togglePreparationAudio(for: book.id)
+        VStack(alignment: .leading, spacing: AttenSpacing.sm) {
+            if progress != nil || (book.hasBookAudio && book.needsPreparation) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: AttenSpacing.sm) {
+                        listeningAndReading.fixedSize()
+                        Spacer(minLength: 0)
+                        preparationActions.fixedSize()
                     }
-                    .buttonStyle(AttenPrimaryButtonStyle())
-                    .help("Listen to the available audio while preparation continues.")
-                    .accessibilityLabel(playing ? "Pause \(book.title)" : "Listen to \(book.title)")
-                    .accessibilityHint(playing ? "Preparation continues while paused." : "Plays the prepared portion while narration continues.")
-                } else {
-                    primaryButton
+                    VStack(alignment: .leading, spacing: AttenSpacing.sm) {
+                        listeningAndReading
+                        preparationActions
+                    }
                 }
-
-                // A book already started opens where it was left off, so the
-                // button says so rather than promising the first page.
-                Button(
-                    book.lastLocation == nil ? "Read" : "Resume",
-                    systemImage: "text.alignleft",
-                    action: openReader
-                )
-                .buttonStyle(AttenSecondaryButtonStyle())
-                .disabled(!book.sourceExists)
-
-                Spacer(minLength: 0)
-
-                if progress != nil {
-                    Button("Stop", systemImage: "stop.fill") { shelf.cancelNarration() }
-                        .buttonStyle(AttenSecondaryButtonStyle())
-                }
-                if book.hasBookAudio && book.needsPreparation {
-                    Button("Listen to Existing Audio") { model.listen(to: book) }
-                        .buttonStyle(AttenSecondaryButtonStyle())
-                }
+            } else {
+                listeningAndReading
             }
 
             if let progress {
@@ -300,7 +350,7 @@ struct BookDetailView: View {
 
     @ViewBuilder private var primaryButton: some View {
         let isListenable = shelf.isFullyNarrated(book)
-        let button = Button {
+        Button {
             if isListenable { model.listen(to: book) }
             else { shelf.narrate(book.id, useMPS: model.settings.useMPS) }
         } label: {
@@ -308,11 +358,8 @@ struct BookDetailView: View {
         }
         .disabled(progress != nil || isWaiting || (!isListenable && (!shelf.canStartNarration || voiceNeedsDownload)))
         .help(isListenable ? "Listen to the complete book" : "Prepare the complete audiobook. You can keep reading while it works.")
-        if isListenable {
-            button.buttonStyle(AttenPrimaryButtonStyle())
-        } else {
-            button.buttonStyle(AttenSecondaryButtonStyle())
-        }
+        .buttonStyle(BookActionStyle())
+        .attenFocusRing(cornerRadius: 21)
     }
 
     /// Acts on the sheet's choice. A voice with nothing narrated in it yet
@@ -328,39 +375,53 @@ struct BookDetailView: View {
         }
     }
 
-    private var formatBinding: Binding<AudioFormat> {
-        Binding(
-            get: { book.audioFormat },
-            set: { shelf.updateFormat($0, for: book.id) }
-        )
-    }
-
     private var chapterList: some View {
-        VStack(spacing: 0) {
+        let count = book.chapters.count
+        let playable = book.hasBookAudio
+        return VStack(spacing: 0) {
+            HStack {
+                Text("\(count) \(book.format.sectionNoun)\(count == 1 ? "" : "s")")
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if playable, let duration = book.playbackChapters.last?.endTime {
+                    Label(PlaybackFormat.timeText(duration), systemImage: "headphones")
+                }
+            }
+            .attenText(.label)
+            .foregroundStyle(AttenColor.text2)
+            .padding(.bottom, AttenSpacing.sm)
+            Rectangle().fill(AttenColor.hairline).frame(height: 1)
             ForEach(Array(book.chapters.enumerated()), id: \.element.id) { index, chapter in
                 ChapterRow(
                     model: model,
                     book: book,
                     chapter: chapter,
                     number: index + 1,
+                    playable: playable,
                     isGenerating: progress?.chapterID == chapter.id,
                     narrateOne: {
                         shelf.narrate(book.id, chapters: [index], useMPS: model.settings.useMPS)
                     }
                 )
-                if chapter.id != book.chapters.last?.id {
-                    Divider()
-                        .padding(.leading, 52)
-                        .overlay(AttenColor.separator.opacity(0.8))
-                }
+                Rectangle().fill(AttenColor.hairline).frame(height: 1)
             }
         }
-        .background(AttenColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: AttenRadius.card))
-        .overlay {
-            RoundedRectangle(cornerRadius: AttenRadius.card)
-                .stroke(AttenColor.separator.opacity(0.72), lineWidth: 1)
-        }
+    }
+}
+
+private struct BookActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .attenText(.callout)
+            .fontWeight(.semibold)
+            .foregroundStyle(enabled ? AttenColor.bg : AttenColor.text2)
+            .padding(.horizontal, AttenSpacing.lg)
+            .frame(minHeight: 42)
+            .background(enabled ? AttenColor.text1 : AttenColor.surfaceMuted, in: Capsule())
+            .contentShape(Capsule())
+            .opacity(configuration.isPressed ? AttenState.pressedOpacity : 1)
     }
 }
 
@@ -369,6 +430,7 @@ private struct ChapterRow: View {
     let book: BookRecord
     let chapter: BookChapter
     let number: Int
+    let playable: Bool
     let isGenerating: Bool
     let narrateOne: () -> Void
 
@@ -384,42 +446,41 @@ private struct ChapterRow: View {
 
     var body: some View {
         HStack(spacing: AttenSpacing.sm) {
-            leading
+            Text(String(format: "%02d", number))
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(AttenColor.text2)
+                .frame(minWidth: 24, alignment: .leading)
+                .accessibilityLabel("\(book.format.sectionNoun) \(number)")
 
-            VStack(alignment: .leading, spacing: 2) {
-                // A section named after its book (a one-section document)
-                // would repeat the page's title; its opening words say more.
-                if chapter.title == book.title {
-                    Text("\(number). \(chapter.text.prefix(120))")
-                        .font(AttenTypography.callout)
-                        .foregroundStyle(AttenColor.textPrimary)
-                        .lineLimit(1)
-                } else {
-                    Text("\(number). \(chapter.title)")
-                        .font(AttenTypography.callout)
-                        .foregroundStyle(AttenColor.textPrimary)
-                        .lineLimit(1)
-                    Text(chapter.text.prefix(120))
-                        .font(AttenTypography.callout)
-                        .foregroundStyle(AttenColor.textSecondary)
+            VStack(alignment: .leading, spacing: AttenSpacing.xxs) {
+                if chapter.title != book.title {
+                    Text(chapter.title)
+                        .attenText(.body)
+                        .fontWeight(.medium)
+                        .foregroundStyle(AttenColor.text1)
                         .lineLimit(1)
                 }
+                Text(chapter.text.prefix(120))
+                    .attenText(.callout)
+                    .foregroundStyle(chapter.title == book.title ? AttenColor.text1 : AttenColor.text2)
+                    .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(detail)
-                .font(AttenTypography.callout)
-                .foregroundStyle(AttenColor.textSecondary)
-                .frame(width: 96, alignment: .trailing)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(AttenColor.text2)
+                .fixedSize()
+            if playable || isGenerating { playbackControl }
         }
-        .padding(.horizontal, AttenSpacing.sm)
-        .frame(minHeight: 52)
+        .padding(.horizontal, AttenSpacing.xs)
+        .frame(minHeight: 64)
         .background(isHovering ? AttenColor.surfaceMuted.opacity(0.65) : .clear)
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
         .contextMenu {
             Button("Prepare Complete Audiobook", systemImage: "waveform", action: narrateOne)
-                .disabled(book.hasBookAudio || !model.bookshelf.canStartNarration)
+                .disabled(playable || !model.bookshelf.canStartNarration)
         }
         .task(id: chapter.audioPath) {
             // A chapter placed in the book's recording already knows its
@@ -432,36 +493,32 @@ private struct ChapterRow: View {
         }
     }
 
-    @ViewBuilder private var leading: some View {
+    @ViewBuilder private var playbackControl: some View {
         if isGenerating {
             ProgressView()
                 .controlSize(.small)
                 .frame(width: 30, height: 30)
-        } else if book.hasBookAudio {
+        } else if playable {
             Button {
                 if isPlaying { model.toggleActivePlayback() } else { model.listen(to: book, chapter: chapter) }
             } label: {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                     .font(AttenTypography.callout.weight(.semibold))
-                    .foregroundStyle(AttenColor.accent)
-                    .frame(width: 30, height: 30)
-                    .background(AttenColor.accent.opacity(0.10))
-                    .clipShape(RoundedRectangle(cornerRadius: AttenRadius.small))
+                    .foregroundStyle(isPlaying ? AttenColor.bg : AttenColor.text1)
+                    .frame(width: 32, height: 32)
+                    .background(isPlaying ? AttenColor.text1 : AttenColor.surface1, in: Circle())
+                    .overlay(Circle().strokeBorder(AttenColor.hairline))
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .attenFocusRing(cornerRadius: 16)
             .accessibilityLabel(isPlaying ? "Pause \(chapter.title)" : "Play \(chapter.title)")
-        } else {
-            Image(systemName: "text.alignleft")
-                .font(AttenTypography.callout)
-                .foregroundStyle(AttenColor.textSecondary)
-                .frame(width: 30, height: 30)
-                .accessibilityHidden(true)
         }
     }
 
     private var detail: String {
         if isGenerating { return "generating…" }
         guard let duration = chapter.narratedDuration ?? metadata?.duration, duration.isFinite else { return "—" }
-        return ListenEstimator.durationLabel(duration)
+        return PlaybackFormat.timeText(duration)
     }
 }
