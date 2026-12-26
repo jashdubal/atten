@@ -632,7 +632,10 @@ final class AppModel {
     var playbackRate: Double { settings.playbackRate }
 
     /// Only the sleep timer's fade changes this.
+    @ObservationIgnored private var playbackVolume: Float = 1
+
     func setPlaybackVolume(_ volume: Float) {
+        playbackVolume = volume
         audioPlayer?.volume = volume
         progressivePlayer.volume = volume
     }
@@ -1142,6 +1145,9 @@ final class AppModel {
             player.delegate = delegate
             // Set before preparing, or the rate is ignored on first play.
             player.enableRate = true
+            // A handoff can land between sleep timer ticks. Start at the
+            // current fade level to avoid a burst at full volume.
+            player.volume = playbackVolume
             player.isMeteringEnabled = true
             player.prepareToPlay()
             player.rate = Float(playbackRate)

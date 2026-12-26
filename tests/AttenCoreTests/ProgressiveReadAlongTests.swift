@@ -289,6 +289,31 @@ final class ProgressiveReadAlongTests: XCTestCase {
         XCTAssertEqual(rest.map(\.heading), [nil, nil, "Morning", "Evening"])
     }
 
+    func testSleepFadeSurvivesHandoffBeforeTheNextTimerTick() async throws {
+        let (model, directory) = try makeModel()
+        let book = try await shelve(in: model, directory: directory, withAudio: true)
+        try narrate(model, book: book, directory: directory)
+        model.progressivePlayer.seek(to: 3)
+        model.sleepTimer.set(.endOfChapter, ticking: false)
+        defer {
+            model.sleepTimer.set(nil)
+            model.closePlayer()
+        }
+        let gain = model.progressivePlayer.volume
+        XCTAssertEqual(gain, 0.1, accuracy: 0.001)
+        model.progressivePlayer.play()
+        model.bookshelf.onNarrationFinished?(BookshelfModel.NarrationRun(
+            bookID: book.id, voiceID: book.voiceID, words: 20, audioSeconds: 6, wallSeconds: 1
+        ))
+
+        let player = try XCTUnwrap(model.levelMeter.player)
+        XCTAssertTrue(model.isPlaying)
+        XCTAssertEqual(player.volume, gain, accuracy: 0.001)
+        model.sleepTimer.set(nil)
+        XCTAssertEqual(player.volume, 1)
+        XCTAssertEqual(model.progressivePlayer.volume, 1)
+    }
+
     // MARK: - Fixtures
 
     private func makeModel() throws -> (AppModel, URL) {
