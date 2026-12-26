@@ -203,7 +203,12 @@ final class ProgressivePlayerTests: XCTestCase {
         player.receive(bookID: bookID, chapterIndex: 0, segment: try await makeSegment(generator, in: directory, text: "Short.", start: 0, duration: 0.1))
 
         player.play()
-        try await Task.sleep(for: .milliseconds(400))
+        // Wait for the audio completion callback, which may arrive after
+        // the WAV's duration when the device or main actor is busy.
+        let deadline = ContinuousClock.now + .seconds(2)
+        while player.state == .playing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
 
         XCTAssertEqual(player.state, .catchingUp)
         XCTAssertTrue(player.isPlaying, "catching up should still read as playing, not stopped")
