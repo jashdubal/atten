@@ -22,8 +22,13 @@ enum FlatDocumentExtractor {
         let text = DocumentText.normalize(raw)
         guard !text.isEmpty else { throw DocumentImportError.noText(name) }
 
+        let html = ["html", "htm"].contains(url.pathExtension.lowercased())
+        // A heading can be the only readable content of a short HTML note.
+        if html, !text.contains("\n"), let heading = headingText(in: text) {
+            return ExtractedDocument(title: heading, author: nil, chapters: chunk(heading))
+        }
         let (title, body) = titleAndBody(in: text, fallback: name)
-        let sections = divide(body)
+        let sections = divide(body, preserveSingleHeading: html)
         guard !sections.isEmpty else { throw DocumentImportError.noText(name) }
         return ExtractedDocument(title: title, author: nil, chapters: sections)
     }
@@ -32,6 +37,8 @@ enum FlatDocumentExtractor {
 
     private static func read(_ url: URL, name: String) throws -> String {
         switch url.pathExtension.lowercased() {
+        case "html", "htm":
+            return try OfflineHTML.read(url, name: name)
         case "txt", "text", "md", "markdown":
             guard let text = plainText(at: url) else {
                 throw DocumentImportError.unreadable(name)
@@ -39,7 +46,7 @@ enum FlatDocumentExtractor {
             return stripMarkdown(text)
         default:
             #if canImport(AppKit)
-            // RTF, Word and HTML are all formats AppKit already knows how to
+            // RTF and Word are formats AppKit already knows how to
             // read. Taking the plain string out of what it returns loses the
             // styling, which is the right thing to lose: the page is set in
             // the reader's chosen face, not the document's.
@@ -62,7 +69,6 @@ enum FlatDocumentExtractor {
         switch url.pathExtension.lowercased() {
         case "rtf": .rtf
         case "rtfd": .rtfd
-        case "html", "htm": .html
         // Word is read through the same reader that opens it in TextEdit.
         default: .officeOpenXML
         }
@@ -116,8 +122,13 @@ enum FlatDocumentExtractor {
         return (heading, lines.dropFirst().joined(separator: "\n"))
     }
 
-    private static func divide(_ body: String) -> [DocumentChapter] {
+    private static func divide(_ body: String, preserveSingleHeading: Bool) -> [DocumentChapter] {
         let divided = sections(in: body)
+        // HTML subheadings are explicit structure, even in a one-section document.
+        if preserveSingleHeading, divided.count == 1,
+           let first = body.split(separator: "\n").first, headingText(in: String(first)) != nil {
+            return divided
+        }
         // One heading at the top is not a division; it is a title. A document
         // with nothing to divide it by is cut into even pieces instead, the
         // way a PDF with no outline is.
