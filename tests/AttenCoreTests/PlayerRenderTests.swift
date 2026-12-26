@@ -59,6 +59,7 @@ final class PlayerRenderTests: XCTestCase {
         XCTAssertTrue(loaded.hasBookAudio)
         model.listen(to: loaded, chapter: loaded.chapters[2])
         model.pause()
+        XCTAssertEqual(PlayingArtwork.Source(model: model)?.seed, AttenCore.LibraryItem.book(loaded).coverSeedKey)
         model.seek(to: bounds[2] + 190)
         model.sleepTimer.set(.endOfChapter, ticking: false)
         defer { model.closePlayer() }
@@ -85,9 +86,7 @@ final class PlayerRenderTests: XCTestCase {
         }
     }
 
-    /// The whole player part way through a narration: the sentences heard so
-    /// far, the word being spoken underlined, and the rest of the chapter
-    /// waiting dimmed after them.
+    /// A narration in progress, with the active sentence and the waiting text.
     func testFullPlayerMidNarrationRendersInBothAppearances() async throws {
         guard let renderDirPath = ProcessInfo.processInfo.environment["ATTEN_RENDER_DIR"] else {
             throw XCTSkip("Set ATTEN_RENDER_DIR to render player screenshots")
@@ -139,6 +138,10 @@ final class PlayerRenderTests: XCTestCase {
         XCTAssertEqual(ReadAlongSession(model: model).source, .progressive(book: book.id))
 
         for dark in [false, true] {
+            try write(
+                try await renderImage(FullPlayer(model: model), dark: dark, size: CGSize(width: 490, height: 760)),
+                to: renderDir.appendingPathComponent("player-compact-\(dark ? "dark" : "light").png")
+            )
             try write(
                 try await renderImage(FullPlayer(model: model), dark: dark, size: CGSize(width: 820, height: 1100)),
                 to: renderDir.appendingPathComponent("player-narrating-\(dark ? "dark" : "light").png")

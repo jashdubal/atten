@@ -33,7 +33,7 @@ struct PlayingArtwork: View {
 
         /// The same seed the Library draws a generated cover from.
         var seed: String {
-            if let book { return book.contentHash ?? book.title }
+            if let book { return AttenCore.LibraryItem.book(book).coverSeedKey }
             return project.map { ContentHash.of($0.text) } ?? id
         }
     }
@@ -50,7 +50,12 @@ struct PlayingArtwork: View {
                         .resizable()
                         .aspectRatio(contentMode: .fill)
                 } else {
-                    GeneratedCover(title: source.title, contentHash: source.seed)
+                    LibraryJacket(
+                        title: source.title, seed: source.seed,
+                        source: source.book?.author ?? source.book?.format.displayName ?? "Studio",
+                        isPlaying: false
+                    )
+                    .multilineTextAlignment(.leading)
                 }
             } else {
                 ZStack {

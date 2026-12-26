@@ -117,7 +117,7 @@ struct GlobalPlayer: View {
             .frame(minWidth: 120, maxWidth: .infinity)
 
             Text("-" + PlaybackFormat.timeText(model.playbackRemaining))
-                .font(AttenTypography.label)
+                .font(.system(size: 12, design: .monospaced))
                 .foregroundStyle(AttenColor.text2)
                 .accessibilityLabel("\(PlaybackFormat.timeText(model.playbackRemaining)) remaining")
 
@@ -127,7 +127,7 @@ struct GlobalPlayer: View {
         .padding(.trailing, AttenSpacing.md)
         .frame(height: AttenMetrics.playerHeight)
         .frame(maxWidth: 640)
-        .attenGlass(cornerRadius: AttenMetrics.playerHeight / 2)
+        .listeningPanel()
         .matchedGeometryEffect(id: "player", in: namespace)
         .tint(PlayerColor.text)
         .accessibilityElement(children: .contain)
@@ -165,6 +165,12 @@ struct GlobalPlayer: View {
     private func progressivePill(title: String) -> some View {
         let player = model.progressivePlayer
         return HStack(spacing: 14) {
+            Button { model.openNowPlaying() } label: {
+                PlayingArtwork(model: model, height: 44)
+                    .matchedGeometryEffect(id: PlayerMatch.cover, in: namespace)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open Now Playing")
             progressivePlayPause
 
             VStack(alignment: .leading, spacing: 0) {
@@ -184,7 +190,7 @@ struct GlobalPlayer: View {
             .frame(minWidth: 120, maxWidth: .infinity)
 
             Text(player.state == .catchingUp ? "Catching up…" : PlaybackFormat.timeText(player.position))
-                .font(AttenTypography.label)
+                .font(.system(size: 12, design: .monospaced))
                 .foregroundStyle(AttenColor.text2)
 
             expandButton
@@ -193,7 +199,7 @@ struct GlobalPlayer: View {
         .padding(.trailing, AttenSpacing.md)
         .frame(height: AttenMetrics.playerHeight)
         .frame(maxWidth: 640)
-        .attenGlass(cornerRadius: AttenMetrics.playerHeight / 2)
+        .listeningPanel()
         .matchedGeometryEffect(id: "player", in: namespace)
         .tint(PlayerColor.text)
         .accessibilityElement(children: .contain)
@@ -227,9 +233,9 @@ struct GlobalPlayer: View {
         return Button(action: player.toggle) {
             Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                 .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(AttenColor.text1)
+                .foregroundStyle(AttenColor.bg)
                 .frame(width: 40, height: 40)
-                .background(AttenColor.text1.opacity(AttenState.hoverFill), in: Circle())
+                .background(AttenColor.text1, in: Circle())
                 .contentShape(Circle())
                 .contentTransition(.symbolEffect(.replace))
         }
@@ -248,9 +254,9 @@ struct GlobalPlayer: View {
         Button(action: model.toggleActivePlayback) {
             Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
                 .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(AttenColor.text1)
+                .foregroundStyle(AttenColor.bg)
                 .frame(width: 40, height: 40)
-                .background(AttenColor.text1.opacity(AttenState.hoverFill), in: Circle())
+                .background(AttenColor.text1, in: Circle())
                 .contentShape(Circle())
                 .contentTransition(.symbolEffect(.replace))
         }
@@ -346,7 +352,7 @@ struct ScrubBar: View {
                     .fill(neutral ? AttenColor.textMuted.opacity(0.24) : AttenColor.progressTrack)
                     .frame(height: thickness)
                 Capsule()
-                    .fill(neutral ? AttenColor.textMuted : AttenColor.progress)
+                    .fill(neutral ? AttenColor.text1 : AttenColor.progress)
                     .frame(width: width * fraction, height: thickness)
                 ForEach(chapters.dropFirst(), id: \.index) { chapter in
                     Capsule()
@@ -357,7 +363,7 @@ struct ScrubBar: View {
                 }
                 if isActive {
                     Circle()
-                        .fill(neutral ? AttenColor.textMuted : AttenColor.progress)
+                        .fill(neutral ? AttenColor.text1 : AttenColor.progress)
                         .frame(width: 11, height: 11)
                         .offset(x: width * fraction - 5.5)
                         .shadow(color: AttenColor.shadow.opacity(0.22), radius: 2, y: 1)
@@ -429,5 +435,13 @@ struct ScrubBar: View {
     private func time(at x: CGFloat, width: CGFloat) -> TimeInterval {
         guard duration > 0 else { return 0 }
         return min(max(0, Double(x / width) * duration), duration)
+    }
+}
+
+extension View {
+    func listeningPanel() -> some View {
+        let shape = RoundedRectangle(cornerRadius: AttenRadius.card, style: .continuous)
+        return background(AttenColor.surface1, in: shape)
+            .overlay(shape.strokeBorder(AttenColor.hairline).allowsHitTesting(false))
     }
 }
