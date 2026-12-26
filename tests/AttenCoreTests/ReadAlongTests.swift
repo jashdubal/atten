@@ -115,6 +115,9 @@ final class ReadAlongTests: XCTestCase {
             .background(AttenColor.bg)
             .environment(\.attenReduceMotion, reduced)
             let renderer = ImageRenderer(content: row)
+            // Use a consistent working space even before AppKit has drawn
+            // a window. Nonlinear renders can differ at antialiased edges.
+            renderer.colorMode = .linear
             renderer.scale = 1
             return try XCTUnwrap(renderer.cgImage)
         }
