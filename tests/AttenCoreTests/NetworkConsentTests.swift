@@ -100,6 +100,30 @@ final class NetworkConsentTests: XCTestCase {
         XCTAssertEqual(spy.attempts, 0)
     }
 
+    func testPendingWeightBetweenFilesStaysPausedUntilMarkedComplete() throws {
+        let folder = store.directory(for: id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 1_048_577).write(to: folder.appendingPathComponent("model.bin"))
+        XCTAssertTrue(store.isInstalled(id), "Preserve legacy discovery outside pending transfers")
+        var pending: Set<String> = [id]
+        let first = library()
+        first.loadPendingDownloads = { pending }
+        first.savePendingDownloads = { pending = $0 }
+        first.start()
+        XCTAssertEqual(pending, [id])
+        XCTAssertEqual(first.downloads[id]?.phase, .paused)
+        XCTAssertFalse(first.isInstalled(id))
+
+        try Data("complete".utf8).write(to: folder.appendingPathComponent(".atten_complete"))
+        let next = library()
+        next.loadPendingDownloads = { pending }
+        next.savePendingDownloads = { pending = $0 }
+        next.start()
+        XCTAssertTrue(pending.isEmpty)
+        XCTAssertTrue(next.isInstalled(id))
+        XCTAssertEqual(spy.attempts, 0)
+    }
+
     func testRevokePausesAndPreservesPartialAcrossRestart() async throws {
         let part = store.directory(for: id).appendingPathComponent(".audio.part")
         try FileManager.default.createDirectory(at: part.deletingLastPathComponent(), withIntermediateDirectories: true)

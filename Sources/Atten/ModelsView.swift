@@ -12,7 +12,7 @@ struct ModelsView: View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: AttenSpacing.lg) {
-                    SettingsSection("Model catalog", footer: "While enabled, each search sends your IP address, query, filters and model IDs to Hugging Face for results and sizes. Logs are kept as needed for service, security and legal purposes, with no fixed expiry.") {
+                    SettingsSection("Model catalog", footer: "Turning this on searches immediately and again as you type or change filters. Hugging Face receives your IP address, app name, search terms, filters and model IDs for results and file sizes. Logs are kept as needed for service, security and legal purposes, with no fixed expiry.") {
                         SettingsRow("Search Hugging Face this session") {
                             SettingsSwitch(label: "Search Hugging Face this session", isOn: Binding(
                                 get: { library.catalogEnabled }, set: { library.setCatalogEnabled($0) }

@@ -318,7 +318,7 @@ final class AppModel {
             availableUpdate = result
             if manual, availableUpdate == nil { updateMessage = "You're on the latest version (\(appVersion))." }
         } catch {
-            if manual { updateMessage = "Couldn't reach GitHub. Check your internet connection." }
+            if manual { updateMessage = "Couldn’t verify the latest release on GitHub. Try again later." }
         }
     }
 

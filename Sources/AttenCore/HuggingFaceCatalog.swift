@@ -71,7 +71,7 @@ public enum HFSort: String, CaseIterable, Identifiable, Sendable {
 /// Discovers compatible TTS repositories on the Hugging Face Hub and resolves
 /// their exact download size from the repository file manifest.
 public struct HuggingFaceCatalog: Sendable {
-    public static let userAgent = "Atten/0.2.4"
+    public static let userAgent = "Atten"
 
     private let session: URLSession
 

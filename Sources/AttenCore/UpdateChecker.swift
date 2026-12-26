@@ -20,11 +20,17 @@ public enum UpdateChecker {
     /// Throws when offline or GitHub is unreachable, so callers can stay silent.
     public static func newerRelease(than currentVersion: String) async throws -> AppRelease? {
         var request = URLRequest(url: latestReleaseURL, timeoutInterval: 15)
+        request.setValue("Atten", forHTTPHeaderField: "User-Agent")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         let (data, response) = try await MetadataSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        guard let release = parseRelease(data) else { return nil }
+        let release = try checkedRelease(data, response: response)
         return isVersion(release.version, newerThan: currentVersion) ? release : nil
+    }
+
+    static func checkedRelease(_ data: Data, response: URLResponse) throws -> AppRelease {
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let release = parseRelease(data) else { throw URLError(.badServerResponse) }
+        return release
     }
 
     static func parseRelease(_ data: Data) -> AppRelease? {

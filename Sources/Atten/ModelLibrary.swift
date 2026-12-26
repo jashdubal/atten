@@ -95,12 +95,12 @@ final class ModelLibrary {
     // MARK: - Lifecycle
 
     func start() {
-        rescanInstalled()
-        let pending = loadPendingDownloads().filter { !store.isInstalled($0) }
+        let pending = loadPendingDownloads().filter { !store.finishedPendingDownload($0) }
         for id in pending where downloads[id] == nil {
             downloads[id] = DownloadState(phase: .paused, progress: .init(status: "Paused"))
         }
         savePendingDownloads(pending)
+        rescanInstalled()
     }
 
     func rescanInstalled() {
@@ -112,7 +112,7 @@ final class ModelLibrary {
                 byteCount: 0,
                 isBundled: true
             ),
-        ] + store.installedModels()
+        ] + store.installedModels().filter { downloads[$0.id] == nil }
         VoiceCatalog.setInstalledModels(installed)
         onInstalledModelsChanged?()
     }
