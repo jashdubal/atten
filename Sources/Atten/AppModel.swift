@@ -1181,7 +1181,15 @@ final class AppModel {
     }
 
     private func trackFinished() {
-        if queue.hasNext {
+        // Completion can arrive between timer ticks. Consume the chapter
+        // stop before the queue advances or the playback clock resets.
+        if sleepTimer.choice == .endOfChapter {
+            sleepTimer.set(nil)
+            if let next = queue.advance() {
+                start(next, autoplay: false)
+                return
+            }
+        } else if queue.hasNext {
             playNext()
             return
         }

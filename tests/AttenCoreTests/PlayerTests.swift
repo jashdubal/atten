@@ -184,6 +184,50 @@ final class PlayerTests: XCTestCase {
         XCTAssertFalse(model.isPlaying)
     }
 
+    func testEndOfChapterClearsWhenTheLastFileFinishesBetweenTicks() async throws {
+        let model = try makeModel()
+        model.play(tracks: try await makeTracks(count: 1))
+        model.sleepTimer.set(.endOfChapter, ticking: false)
+        for _ in 0..<200 where model.isPlaying {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        XCTAssertFalse(model.isPlaying)
+        XCTAssertNil(model.sleepTimer.choice)
+        XCTAssertEqual(model.playbackPosition, 0)
+        XCTAssertEqual(model.levelMeter.player?.volume, 1)
+    }
+
+    func testEndOfChapterLeavesTheNextFileReadyWithoutPlayingIt() async throws {
+        let model = try makeModel()
+        let tracks = try await makeTracks(count: 3)
+        model.play(tracks: tracks)
+        model.sleepTimer.set(.endOfChapter, ticking: false)
+        for _ in 0..<200 where model.isPlaying {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        XCTAssertFalse(model.isPlaying)
+        XCTAssertNil(model.sleepTimer.choice)
+        XCTAssertEqual(model.queue.index, 1)
+        XCTAssertEqual(model.playerTitle, tracks[1].title)
+        XCTAssertEqual(model.playbackPosition, 0)
+        XCTAssertEqual(model.levelMeter.player?.volume, 1)
+    }
+
+    func testMinutesTimerStillLetsTheQueuePlayThrough() async throws {
+        let model = try makeModel()
+        model.play(tracks: try await makeTracks(count: 3))
+        model.sleepTimer.set(.minutes(15), ticking: false)
+        for _ in 0..<200 where model.isPlaying {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        XCTAssertFalse(model.isPlaying)
+        XCTAssertEqual(model.sleepTimer.choice, .minutes(15))
+        XCTAssertEqual(model.queue.index, 2)
+    }
+
     // MARK: -
 
     /// Real (if silent) WAVs: an unplayable file is dropped by the player and
