@@ -11,6 +11,13 @@ import XCTest
 /// like `LibraryRenderTests`.
 @MainActor
 final class BookDetailRenderTests: XCTestCase {
+    func testNarratorMovesBelowTheCoverWhenSpaceIsTight() {
+        XCTAssertTrue(BookDetailView.usesCompactHeader(width: 490))
+        XCTAssertTrue(BookDetailView.usesCompactHeader(width: 759))
+        XCTAssertFalse(BookDetailView.usesCompactHeader(width: 760))
+        XCTAssertFalse(BookDetailView.usesCompactHeader(width: 1120))
+    }
+
     func testBookDetailRendersInBothAppearances() async throws {
         guard let renderDirPath = ProcessInfo.processInfo.environment["ATTEN_RENDER_DIR"] else {
             throw XCTSkip("Set ATTEN_RENDER_DIR to render the book page")
@@ -93,6 +100,23 @@ final class BookDetailRenderTests: XCTestCase {
                 )
                 try write(image, to: renderDir.appendingPathComponent("book-detail-\(name)-\(dark ? "dark" : "light").png"))
             }
+        }
+
+        // Keep an existing recording usable while a new one is needed.
+        // The source warning and all three actions must fit below a long title.
+        var compact = try XCTUnwrap(shelf.book(id: voyage.id))
+        compact.title = "The Long Voyage Through the Islands of the Southern Ocean"
+        compact.sourcePath = workspace.appendingPathComponent("missing.epub").path
+        compact.lastLocation = ReadingLocation(chapterIndex: 1, paragraphIndex: 0)
+        compact.needsPreparation = true
+        XCTAssertFalse(compact.sourceExists)
+        XCTAssertTrue(compact.hasBookAudio)
+        for dark in [false, true] {
+            let image = try await renderImage(
+                BookDetailView(model: model, book: compact) {},
+                dark: dark, size: CGSize(width: 490, height: 1100)
+            )
+            try write(image, to: renderDir.appendingPathComponent("book-detail-compact-\(dark ? "dark" : "light").png"))
         }
 
         generator.open()
