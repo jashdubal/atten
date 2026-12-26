@@ -39,6 +39,10 @@ final class LiveQARenderTests: XCTestCase {
                 try await renderImage(LibraryView(model: model), dark: dark, size: CGSize(width: 900, height: 560)),
                 to: renderDir.appendingPathComponent("library-empty-\(suffix).png")
             )
+            try write(
+                try await renderImage(LibraryView(model: model), dark: dark, size: CGSize(width: 360, height: 680)),
+                to: renderDir.appendingPathComponent("library-empty-narrow-\(suffix).png")
+            )
         }
 
         // An untitled draft, voiced and playing: the case that printed

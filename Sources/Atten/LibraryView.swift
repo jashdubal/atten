@@ -198,7 +198,7 @@ struct LibraryView: View {
     /// under `isOffscreenRender` without duplicating everything inside it.
     private func shelfContent(availableWidth: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: AttenSpacing.lg) {
-            header
+            if isFirstLibrary { pageHeader } else { header }
             LibraryStatusArea(shelf: shelf)
             if query.isEmpty, selectedFilter == .all,
                let book = continueBook {
@@ -209,7 +209,14 @@ struct LibraryView: View {
             }
 
             if filteredBooks.isEmpty && projectItems.isEmpty {
-                emptyState
+                if isFirstLibrary {
+                    FirstLibrary(importing: shelf.isImporting, chooseFiles: model.openBookImportPanel) {
+                        model.createFlow.startWriting()
+                        model.section = .studio
+                    }
+                } else {
+                    emptyState
+                }
             } else if !filteredBooks.isEmpty {
                 collection(availableWidth: availableWidth)
             }
@@ -226,6 +233,10 @@ struct LibraryView: View {
         .attenScrollPadding()
         .frame(maxWidth: 1440, alignment: .topLeading)
         .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    private var isFirstLibrary: Bool {
+        shelf.books.isEmpty && model.projects.isEmpty && query.isEmpty && selectedFilter == .all
     }
 
     private var header: some View {
@@ -370,8 +381,6 @@ struct LibraryView: View {
     private var emptyState: some View {
         let isFiltering = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || selectedFilter != .all
-        // An empty shelf is only its title and a quiet icon: the header
-        // already says how to add a book.
         return AttenEmptyState(
             title: isFiltering ? "No books found" : "Your library is empty",
             systemImage: isFiltering ? "line.3.horizontal.decrease.circle" : "books.vertical",
