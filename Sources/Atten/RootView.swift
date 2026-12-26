@@ -182,10 +182,12 @@ struct RootView: View {
             "Atten \(model.availableUpdate?.version ?? "") is available",
             isPresented: updateAlert
         ) {
-            Button("Install and Relaunch") { model.installUpdate() }
-            Button("Later", role: .cancel) { model.availableUpdate = nil }
+            if model.updateDeliveryNotice != nil {
+                Button("Install and Relaunch") { model.installUpdate() }
+            }
+            Button("Close", role: .cancel) { model.availableUpdate = nil }
         } message: {
-            Text("You have \(model.appVersion). The update downloads in the background and Atten relaunches when it is ready.")
+            Text(model.updateDeliveryNotice ?? "You have \(model.appVersion). Update downloads are paused until file delivery privacy terms are verified.")
         }
         .alert("Check for updates", isPresented: updateMessageAlert) {
             Button("OK", role: .cancel) { model.updateMessage = nil }

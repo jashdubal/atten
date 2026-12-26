@@ -134,7 +134,7 @@ final class DurabilityTests: XCTestCase {
         XCTAssertEqual(settings.defaultSpeed, 1.4)
         XCTAssertEqual(settings.selectedVoiceID, "bf_emma")
         XCTAssertEqual(settings.outputDirectory, "/tmp/exports")
-        XCTAssertTrue(settings.checksForUpdates)
+        XCTAssertFalse(settings.checksForUpdates)
     }
 
     func testSettingsFromTheFirstReleaseStillLoad() throws {
