@@ -1,8 +1,7 @@
 import AttenCore
 import SwiftUI
 
-/// The player, full window: the playing cover as light, the words being
-/// spoken in the reading face, and the transport at the foot.
+/// The player, full window: the playing cover, synchronized text and transport.
 ///
 /// A view over `AppModel`, not another player. Everything it plays, seeks
 /// and skips goes through the same `AVAudioPlayer` the mini player and the
@@ -30,7 +29,6 @@ struct ReadAlongView: View {
     var body: some View {
         ZStack {
             AttenColor.bg
-                .overlay { AmbientFieldLayer(pausedStrength: 0.5) }
                 .ignoresSafeArea()
             if session.source == nil {
                 VStack(spacing: AttenSpacing.md) {
@@ -49,26 +47,45 @@ struct ReadAlongView: View {
     }
 
     private var player: some View {
-        ZStack {
-            if isOffscreenRender {
-                // `ImageRenderer` draws no scroll view, so the page is laid
-                // out flat from the top.
-                page
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .clipped()
-            } else {
-                scrollingPage
-            }
-            VStack {
-                ReadAlongHeader(model: model, scroll: scroll)
-                Spacer()
-                if !scroll.isFollowing, playhead.sentence != nil {
-                    ReadAlongReturnButton(scroll: scroll)
+        GeometryReader { geometry in
+            let size = geometry.size
+            let side = Self.coverWidth(in: size)
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 0) {
+                    if let side {
+                        ReadAlongHero(model: model, namespace: namespace, scroll: scroll, side: side)
+                            .frame(width: side)
+                            .padding(.leading, AttenSpacing.xl)
+                            .padding(.trailing, AttenSpacing.md)
+                    }
+                    ZStack(alignment: .top) {
+                        if isOffscreenRender {
+                            page(pinned: side != nil)
+                                .frame(maxHeight: .infinity, alignment: .top)
+                                .clipped()
+                        } else {
+                            scrollingPage(pinned: side != nil)
+                        }
+                        if side == nil {
+                            ReadAlongHeader(model: model, scroll: scroll)
+                                .padding(.horizontal, AttenSpacing.lg)
+                                .padding(.top, AttenSpacing.sm)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                ReadAlongTransport(model: model, namespace: namespace, script: script, playhead: playhead)
+                .frame(maxWidth: 1080)
+                .overlay(alignment: .bottom) {
+                    if !scroll.isFollowing, playhead.sentence != nil {
+                        ReadAlongReturnButton(scroll: scroll)
+                    }
+                }
+                ReadAlongTransport(model: model, namespace: namespace, script: script,
+                                   playhead: playhead, stacked: size.width < 560)
+                    .padding(.horizontal, AttenSpacing.md)
+                    .padding(.vertical, AttenSpacing.sm)
             }
-            .padding(.horizontal, AttenSpacing.lg)
-            .padding(.vertical, AttenSpacing.sm)
+            .frame(maxWidth: .infinity)
         }
         .background {
             ReadAlongClock(model: model, script: script, playhead: playhead)
@@ -76,31 +93,58 @@ struct ReadAlongView: View {
         }
     }
 
-    private var scrollingPage: some View {
+    /// Leave room for the caption, actions and transport on short windows.
+    static func coverWidth(in size: CGSize) -> CGFloat? {
+        guard size.width >= 780, size.height >= 600 else { return nil }
+        return min(244, size.width * 0.23, (size.height - 360) * AttenMetrics.coverAspectRatio)
+    }
+
+    private func scrollingPage(pinned: Bool) -> some View {
         ScrollViewReader { proxy in
-            ScrollView { page }
+            ScrollView { page(pinned: pinned) }
+                .overlay(alignment: .top) {
+                    LinearGradient(colors: [AttenColor.bg, AttenColor.bg.opacity(0)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: 22)
+                        .allowsHitTesting(false)
+                }
+                .overlay(alignment: .bottom) {
+                    LinearGradient(colors: [AttenColor.bg.opacity(0), AttenColor.bg],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: 18)
+                        .allowsHitTesting(false)
+                }
                 .coordinateSpace(name: ReadAlongScroll.space)
                 .onPreferenceChange(ReadAlongScroll.OffsetKey.self) { offset in
                     MainActor.assumeIsolated { scroll.scrolled(to: offset, isPlaying: session.isPlaying) }
                 }
                 .background {
                     ReadAlongFollower(proxy: proxy, playhead: playhead, scroll: scroll)
+                        .onChange(of: pinned) { if scroll.isFollowing { scroll.follow() } }
                 }
         }
     }
 
-    private var page: some View {
+    private func page(pinned: Bool) -> some View {
         VStack(spacing: 0) {
-            ReadAlongHero(model: model, namespace: namespace, scroll: scroll)
+            if !pinned {
+                ReadAlongHero(model: model, namespace: namespace, scroll: scroll, side: nil)
+            }
             sentences
+                .padding(.top, pinned ? AttenSpacing.xl : 0)
         }
         .frame(maxWidth: 680)
         .padding(.horizontal, AttenSpacing.xl)
-        // Reserve the return control’s space even when it's hidden so
-        // showing it never moves the final line beneath the transport.
-        .padding(.bottom, AttenSpacing.xxl * 2)
         .attenScrollPadding()
         .frame(maxWidth: .infinity)
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: ReadAlongScroll.OffsetKey.self,
+                    value: proxy.frame(in: .named(ReadAlongScroll.space)).minY
+                )
+            }
+        }
     }
 
     private var sentences: some View {
@@ -259,7 +303,7 @@ private struct ReadAlongClock: View {
 @Observable
 final class ReadAlongScroll {
     static let space = "readalong"
-    static let collapseDistance: CGFloat = 260
+    static let collapseDistance: CGFloat = 168
     static let resumeAfter: Duration = .seconds(4)
 
     /// How far the top of the page has moved up, in points.
@@ -372,7 +416,7 @@ struct ReadAlongSentenceRow: View {
             }
             Button(action: seek) {
                 text(isCurrent: isCurrent)
-                    .attenText(.reading)
+                    .listeningText()
                     .foregroundStyle(AttenColor.text1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -381,7 +425,7 @@ struct ReadAlongSentenceRow: View {
                     .overlay(alignment: .leading) {
                         if isCurrent {
                             Capsule()
-                                .fill(AttenColor.signal)
+                                .fill(AttenColor.text1)
                                 .frame(width: 3)
                                 .padding(.vertical, AttenSpacing.xxs)
                                 .offset(x: -AttenSpacing.md)
@@ -397,7 +441,7 @@ struct ReadAlongSentenceRow: View {
         .padding(.top, startsParagraph ? AttenSpacing.lg : AttenSpacing.xs)
     }
 
-    /// The word being spoken is underlined in `signal`; the rest of the
+    /// The word being spoken is underlined in the reading color; the rest of the
     /// sentence is plain text.
     private func text(isCurrent: Bool) -> Text {
         guard isCurrent, showsWords, let word = playhead.word, word.upperBound <= sentence.text.count else {
@@ -405,7 +449,7 @@ struct ReadAlongSentenceRow: View {
         }
         let characters = Array(sentence.text)
         return Text(String(characters[..<word.lowerBound]))
-            + Text(String(characters[word])).underline(true, color: AttenColor.signal)
+            + Text(String(characters[word])).underline(true, color: AttenColor.text1)
             + Text(String(characters[word.upperBound...]))
     }
 }
@@ -421,46 +465,44 @@ private struct ReadAlongHero: View {
 
     private var session: ReadAlongSession { ReadAlongSession(model: model) }
 
+    let side: CGFloat?
+
     var body: some View {
-        let collapse = scroll.collapse
-        VStack(spacing: AttenSpacing.md) {
-            PlayingArtwork(model: model, height: 280)
+        let collapse = side == nil ? scroll.collapse : 0
+        let layout = side == nil
+            ? AnyLayout(HStackLayout(alignment: .center, spacing: AttenSpacing.lg))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: AttenSpacing.lg))
+        layout {
+            PlayingArtwork(model: model, height: side.map { $0 / AttenMetrics.coverAspectRatio } ?? 156)
                 .matchedGeometryEffect(id: PlayerMatch.cover, in: namespace)
-                .shadow(color: AttenColor.shadow.opacity(0.25), radius: 24, y: 12)
-                .scaleEffect(1 - 0.2 * collapse, anchor: .bottom)
                 .opacity(1 - collapse)
-            VStack(spacing: AttenSpacing.xxs) {
+            VStack(alignment: .leading, spacing: AttenSpacing.xs) {
                 Text(session.title ?? "")
-                    .attenText(.title1)
+                    .font(.system(size: 27, weight: .medium))
+                    .tracking(-0.6)
                     .foregroundStyle(AttenColor.text1)
-                    .multilineTextAlignment(.center)
                     .lineLimit(2)
+                    .help(session.title ?? "")
                     .matchedGeometryEffect(id: PlayerMatch.title, in: namespace)
                 if let subtitle {
                     Text(subtitle)
-                        .attenText(.callout)
+                        .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(AttenColor.text2)
-                        .lineLimit(1)
+                        .lineLimit(2)
                 }
+                actions.padding(.top, AttenSpacing.xs)
             }
             .opacity(1 - collapse)
-            actions
+            .allowsHitTesting(collapse < 0.95)
+            .accessibilityHidden(collapse >= 0.95)
         }
-        .padding(.top, AttenSpacing.xxl)
-        .padding(.bottom, AttenSpacing.xl)
-        .frame(maxWidth: .infinity)
-        .background {
-            GeometryReader { proxy in
-                Color.clear.preference(
-                    key: ReadAlongScroll.OffsetKey.self,
-                    value: proxy.frame(in: .named(ReadAlongScroll.space)).minY
-                )
-            }
-        }
+        .padding(.top, AttenSpacing.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var subtitle: String? {
-        let parts = [session.subtitle, model.queue.position].compactMap { $0 }
+        let length = session.isProgressive || session.duration <= 0 ? nil : PlaybackFormat.timeText(session.duration)
+        let parts = [session.subtitle, model.queue.position, length].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -511,7 +553,7 @@ private struct ReadAlongHeader: View {
         }
         .padding(AttenSpacing.xs)
         .frame(maxWidth: 680)
-        .attenGlass(cornerRadius: AttenRadius.card)
+        .listeningPanel()
         .opacity(shown)
         .offset(y: -8 * (1 - shown))
         .allowsHitTesting(shown > 0.5)
@@ -533,6 +575,8 @@ struct ReadAlongTransport: View {
     let namespace: Namespace.ID
     let script: ReadAlongScript
     let playhead: ReadAlongPlayhead
+
+    var stacked = false
 
     @State private var isShowingChapters = false
     @State private var isShowingBookmarks = false
@@ -565,13 +609,15 @@ struct ReadAlongTransport: View {
                 Text(session.isCatchingUp ? "Catching up…" : "-" + PlaybackFormat.timeText(session.remaining))
                     .frame(minWidth: 44, alignment: .trailing)
             }
-            .attenText(.label)
+            .font(.system(size: 12, design: .monospaced))
             .foregroundStyle(AttenColor.text2)
             // The scrubber names the chapter under the pointer just below
             // itself, over the row of buttons.
             .zIndex(1)
 
-            ZStack {
+            // Don't let previous/next chapter sit over bookmark and speed on narrow windows.
+            let controls = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(ZStackLayout())
+            controls {
                 HStack(spacing: 0) {
                     VoiceLevelGlyph(model: model)
                     if !chapters.isEmpty { chapterButton }
@@ -608,7 +654,7 @@ struct ReadAlongTransport: View {
         .padding(.horizontal, AttenSpacing.md)
         .padding(.vertical, AttenSpacing.sm)
         .frame(maxWidth: 680)
-        .attenGlass(cornerRadius: AttenRadius.panel)
+        .listeningPanel()
         .matchedGeometryEffect(id: "player", in: namespace)
     }
 
@@ -741,18 +787,6 @@ private struct ReadAlongPlayButton: View {
                 .background(Circle().fill(AttenColor.text1))
                 .contentTransition(.symbolEffect(.replace))
                 .contentShape(Circle())
-                .background {
-                    if model.isPlaying {
-                        VoiceLevel(model: model) { level in
-                            Circle()
-                                .fill(AttenColor.signal)
-                                .blur(radius: 10)
-                                .scaleEffect(1 + 0.22 * level)
-                                .opacity(0.25 + 0.35 * level)
-                        }
-                        .transition(.opacity)
-                    }
-                }
         }
         .buttonStyle(.plain)
         .attenFocusRing(cornerRadius: 26)
@@ -762,7 +796,7 @@ private struct ReadAlongPlayButton: View {
     }
 }
 
-/// Four bars that rise and fall with the voice. Signal while it speaks.
+/// Four bars that rise and fall with the voice.
 private struct VoiceLevelGlyph: View {
     @Bindable var model: AppModel
     private static let shape: [CGFloat] = [0.55, 1, 0.75, 0.4]
@@ -776,7 +810,7 @@ private struct VoiceLevelGlyph: View {
                         .scaleEffect(y: model.isPlaying ? Self.shape[index] * (0.3 + 0.7 * level) : 0.2)
                 }
             }
-            .foregroundStyle(model.isPlaying ? AttenColor.signal : AttenColor.text3)
+            .foregroundStyle(model.isPlaying ? AttenColor.text1 : AttenColor.text3)
         }
         .frame(width: 40, height: 40, alignment: .leading)
         .accessibilityHidden(true)

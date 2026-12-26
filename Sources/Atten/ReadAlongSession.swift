@@ -176,11 +176,20 @@ struct RemainderRow: View {
                     .accessibilityAddTraits(.isHeader)
             }
             Text(part.text)
-                .attenText(.reading)
+                .listeningText()
                 .foregroundStyle(AttenColor.text2)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.top, AttenSpacing.lg)
         .accessibilityHint("Not narrated yet")
+    }
+}
+
+extension View {
+    func listeningText() -> some View {
+        font(.system(size: 23, weight: .regular))
+            .lineSpacing(6)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

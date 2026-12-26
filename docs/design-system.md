@@ -178,3 +178,16 @@ Use the book's artwork first. On the shelf, missing artwork gets a stable
 grayscale print with a native title. Hide the printed title at thumbnail
 sizes and keep the accessible book name in the caption. The action menu
 belongs beside that caption so it never covers a title or a warning.
+
+## Mac listening surfaces
+
+The player uses the Library's artwork and stable jacket key. Keep the
+cover beside the script when space allows, and above it on short or
+narrow windows. Separate transport controls from scrolling text. When
+space runs low, give secondary controls their own row. The elapsed time
+and remaining time use monospaced digits.
+
+Read-Along uses 23-point system type with six points of extra leading.
+A margin rule and underline identify the current sentence and word.
+All available sentences retain equal contrast. Only text still awaiting
+narration uses the secondary text color.

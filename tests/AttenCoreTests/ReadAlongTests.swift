@@ -4,6 +4,19 @@ import XCTest
 @testable import AttenCore
 
 final class ReadAlongTests: XCTestCase {
+    @MainActor
+    func testSideCoverNeedsRoomForBothReadingAndControls() throws {
+        XCTAssertNil(ReadAlongView.coverWidth(in: CGSize(width: 600, height: 900)))
+        XCTAssertNil(ReadAlongView.coverWidth(in: CGSize(width: 1050, height: 510)))
+        for size in [CGSize(width: 780, height: 600), CGSize(width: 1050, height: 800),
+                     CGSize(width: 1800, height: 1200)] {
+            let width = try XCTUnwrap(ReadAlongView.coverWidth(in: size))
+            XCTAssertGreaterThanOrEqual(size.width - width, 580)
+            XCTAssertLessThanOrEqual(width, 244)
+            XCTAssertLessThanOrEqual(width / AttenMetrics.coverAspectRatio, size.height - 360)
+        }
+    }
+
     /// Two sentences in one segment, as Kokoro times them: a word each for
     /// "It", "was", "late", a punctuation token, and so on.
     private func paragraph(start: Double = 10) -> TimedSegment {
