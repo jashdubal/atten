@@ -75,7 +75,8 @@ final class NarrationQueueTests: XCTestCase {
         shelf.pauseNarration(book.id)
         XCTAssertEqual(shelf.narratingBookID, book.id)
         generator.release()
-        try await waitUntil { self.shelf.narratingBookID == next.id }
+        // Selecting the next book precedes its asynchronous engine request.
+        try await waitUntil { self.shelf.narratingBookID == next.id && self.generator.started.count >= 2 }
 
         let paused = try XCTUnwrap(shelf.book(id: book.id))
         XCTAssertEqual(paused.narratedCount, 1)
