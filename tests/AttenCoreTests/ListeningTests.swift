@@ -159,6 +159,29 @@ final class ListeningTests: XCTestCase {
 
     /// The player writes into the same list the Reader reads, and reads the
     /// Reader's marks back out of it.
+    func testChapterBoundaryBetweenAudioFramesStaysInTheSelectedChapter() async throws {
+        let (model, directory) = try makeModel()
+        var book = harbourBook()
+        book.sourcePath = directory.appendingPathComponent("harbour.txt").path
+        try Data(chapterText.utf8).write(to: book.sourceURL)
+        book.audioPath = try Self.silentAudio(seconds: 4, in: directory).path
+        let boundary = 1.00001
+        book.chapters[0].startTime = 0
+        book.chapters[0].endTime = boundary
+        book.chapters[1].startTime = boundary
+        book.chapters[1].endTime = 4
+        try await BookLibraryStore(fileURL: AppDirectories(applicationSupport: directory).booksFile).save([book])
+        await model.bookshelf.load()
+        model.listen(to: book, chapter: book.chapters[1])
+        XCTAssertEqual(model.playingChapterIndex, 1)
+        model.seek(to: 0)
+        XCTAssertEqual(model.playingChapterIndex, 0)
+        model.playNext()
+        XCTAssertEqual(model.playingChapterIndex, 1)
+        model.pause()
+        XCTAssertEqual(model.bookshelf.book(id: book.id)?.listeningPosition, boundary)
+    }
+
     func testBookmarksAreSharedWithTheReader() async throws {
         let (model, directory) = try makeModel()
         var book = harbourBook()
@@ -174,7 +197,10 @@ final class ListeningTests: XCTestCase {
         let loaded = try XCTUnwrap(model.bookshelf.book(id: book.id))
         XCTAssertTrue(loaded.hasBookAudio)
         model.listen(to: loaded, chapter: loaded.chapters[1])
+        XCTAssertEqual(model.playingChapterIndex, 1)
         model.pause()
+        let position = try XCTUnwrap(model.bookshelf.book(id: book.id)?.listeningPosition)
+        XCTAssertEqual(position, 1, accuracy: 0.001, "An immediate pause should save the chosen chapter boundary")
         let script = script(for: loaded)
         let heard = try XCTUnwrap(script.sentences.firstIndex { $0.text == "The boats knocked together." })
 

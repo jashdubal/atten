@@ -544,8 +544,10 @@ final class AppModel {
 
     func seek(to time: TimeInterval) {
         guard let audioPlayer else { return }
-        audioPlayer.currentTime = min(max(0, time), audioPlayer.duration)
-        playbackPosition = audioPlayer.currentTime
+        guard time.isFinite else { return }
+        let target = min(max(0, time), audioPlayer.duration)
+        audioPlayer.currentTime = target
+        playbackPosition = target
         saveListeningPosition()
         publishNowPlaying()
     }
@@ -1145,16 +1147,21 @@ final class AppModel {
             player.rate = Float(playbackRate)
             // A recording heard to its end starts over rather than sitting
             // on its last frame.
-            player.currentTime = position >= player.duration ? 0 : max(0, position)
+            let initialPosition: TimeInterval
             if let secondsBeforeEnd {
-                player.currentTime = max(0, player.duration - secondsBeforeEnd)
+                initialPosition = max(0, player.duration - secondsBeforeEnd)
+            } else {
+                initialPosition = position.isFinite && position < player.duration ? max(0, position) : 0
             }
+            // Keep the requested boundary. The clock can round down to the
+            // previous audio frame and briefly move backwards on startup.
+            player.currentTime = initialPosition
             if autoplay { player.play() }
             audioPlayer = player
             levelMeter.player = player
             isPlaying = autoplay
             playbackDuration = player.duration
-            playbackPosition = player.currentTime
+            playbackPosition = initialPosition
             if autoplay { startPlaybackTimer() }
             bookshelf.cleanRetiredAudio()
             publishNowPlaying()
@@ -1295,7 +1302,9 @@ final class AppModel {
         let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, let player = self.audioPlayer else { return }
-                self.playbackPosition = player.currentTime
+                // Explicit seeks reset the position. A clock tick should
+                // never send the reader back to the preceding chapter.
+                self.playbackPosition = max(self.playbackPosition, player.currentTime)
                 if Date().timeIntervalSince(self.lastPositionSave) >= 5 { self.saveListeningPosition() }
                 if self.playingChapterTitle != self.publishedChapterTitle { self.publishNowPlaying() }
             }
