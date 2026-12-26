@@ -42,6 +42,9 @@ struct ReadAlongView: View {
                 player
             }
         }
+        .onChange(of: session.isPlaying) { _, playing in
+            scroll.playbackChanged(isPlaying: playing)
+        }
         .task(id: session.scriptKey) { await loadScript() }
     }
 
@@ -59,6 +62,9 @@ struct ReadAlongView: View {
             VStack {
                 ReadAlongHeader(model: model, scroll: scroll)
                 Spacer()
+                if !scroll.isFollowing, playhead.sentence != nil {
+                    ReadAlongReturnButton(scroll: scroll)
+                }
                 ReadAlongTransport(model: model, namespace: namespace, script: script, playhead: playhead)
             }
             .padding(.horizontal, AttenSpacing.lg)
@@ -75,7 +81,7 @@ struct ReadAlongView: View {
             ScrollView { page }
                 .coordinateSpace(name: ReadAlongScroll.space)
                 .onPreferenceChange(ReadAlongScroll.OffsetKey.self) { offset in
-                    MainActor.assumeIsolated { scroll.scrolled(to: offset) }
+                    MainActor.assumeIsolated { scroll.scrolled(to: offset, isPlaying: session.isPlaying) }
                 }
                 .background {
                     ReadAlongFollower(proxy: proxy, playhead: playhead, scroll: scroll)
@@ -90,9 +96,9 @@ struct ReadAlongView: View {
         }
         .frame(maxWidth: 680)
         .padding(.horizontal, AttenSpacing.xl)
-        // Room for the transport, which is taller than the
-        // mini player the standard clearance is sized for.
-        .padding(.bottom, AttenSpacing.xxl)
+        // Reserve the return control’s space even when it's hidden so
+        // showing it never moves the final line beneath the transport.
+        .padding(.bottom, AttenSpacing.xxl * 2)
         .attenScrollPadding()
         .frame(maxWidth: .infinity)
     }
@@ -247,8 +253,8 @@ private struct ReadAlongClock: View {
 // MARK: - Scrolling
 
 /// How far the page has scrolled, and whether the page is following the
-/// voice. Scrolling by hand stops the following for a few seconds, the way
-/// lyrics do, so a reader can look back without being pulled away.
+/// voice. While paused the reader can browse indefinitely. During playback
+/// the page follows again after a few seconds without scrolling.
 @MainActor
 @Observable
 final class ReadAlongScroll {
@@ -268,18 +274,24 @@ final class ReadAlongScroll {
     /// 0 with the cover at full size, 1 once it has become the header.
     var collapse: Double { min(1, max(0, Double(offset / Self.collapseDistance))) }
 
-    func scrolled(to minY: CGFloat) {
+    func scrolled(to minY: CGFloat, isPlaying: Bool) {
         let moved = -minY
         guard abs(moved - offset) >= 0.5 else { return }
         offset = moved
         guard Date() > programmaticUntil else { return }
         isFollowing = false
         resume?.cancel()
+        guard isPlaying else { return }
         resume = Task { [weak self] in
             try? await Task.sleep(for: Self.resumeAfter)
             guard !Task.isCancelled else { return }
             self?.follow()
         }
+    }
+
+    func playbackChanged(isPlaying: Bool) {
+        resume?.cancel()
+        if isPlaying && !isFollowing { follow() }
     }
 
     /// Follow the voice again, now.
@@ -298,6 +310,21 @@ final class ReadAlongScroll {
     struct OffsetKey: PreferenceKey {
         static let defaultValue: CGFloat = 0
         static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+    }
+}
+
+struct ReadAlongReturnButton: View {
+    let scroll: ReadAlongScroll
+
+    var body: some View {
+        Button(action: scroll.follow) {
+            Label("Return to narration", systemImage: "text.line.first.and.arrowtriangle.forward")
+        }
+        .buttonStyle(AttenSecondaryButtonStyle())
+        .background(AttenColor.surface1, in: RoundedRectangle(cornerRadius: AttenRadius.control))
+        .keyboardShortcut("l", modifiers: .command)
+        .help("Show the current sentence (⌘L)")
+        .accessibilityHint("Shows the current sentence without changing the playback position")
     }
 }
 
