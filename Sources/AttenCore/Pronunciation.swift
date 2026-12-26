@@ -123,7 +123,10 @@ public struct PronouncedText: Sendable {
                 merging = owner
             }
         }
-        return TimedSegment(index: segment.index, text: text, start: segment.start, duration: segment.duration, words: words)
+        return TimedSegment(
+            index: segment.index, text: text, start: segment.start, duration: segment.duration,
+            words: words, paragraphSeparator: segment.paragraphSeparator
+        )
     }
 
     /// The earliest waiting substitution that appears in `text` after `start`.

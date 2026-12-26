@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from typing import Callable, Optional
 import errno
 import os
+import re
 import time
 import uuid
 
@@ -114,13 +115,54 @@ PAUSE_LENGTHS = ("short", "normal", "long")
 LONG_PAUSE_SECONDS = 0.6
 SHORT_PAUSE_SECONDS = 0.05
 SILENCE_THRESHOLD = 0.01
+KOKORO_SPLIT_PATTERN = r"\n+"
+
+
+def _paragraph_pauses(results, text, pause):
+    """Keep the first chunk playable without asking for another inference.
+
+    Kokoro indexes input paragraphs even when one produces several chunks.
+    For Long, only pad a verified end. If the engine rewrites the text, keep
+    its native silence for that paragraph instead of guessing at a boundary.
+    Providers without paragraph indices keep their existing pause behavior.
+    """
+    paragraphs = None
+    previous = None
+    for result in results:
+        index = getattr(result, "text_index", None)
+        separator = None
+        effective = pause
+        if index is not None:
+            if paragraphs is None:
+                paragraphs = re.split(KOKORO_SPLIT_PATTERN, text.strip())
+            if index != previous:
+                paragraph = paragraphs[index].strip() if 0 <= index < len(paragraphs) else ""
+                cursor = 0
+            # Kokoro strips the edges of each chunk. Preserve the exact gap,
+            # including no space at all, when both sides match the manuscript.
+            chunk = result.graphemes.strip()
+            if cursor is not None:
+                boundary = cursor
+                while cursor < len(paragraph) and paragraph[cursor].isspace():
+                    cursor += 1
+                if chunk and paragraph.startswith(chunk, cursor):
+                    if index == previous:
+                        separator = paragraph[boundary:cursor]
+                    cursor += len(chunk)
+                else:
+                    cursor = None
+            if cursor is None and index == previous:
+                separator = " "
+            if pause == "long" and cursor != len(paragraph):
+                effective = None
+        previous = index
+        yield result, separator, effective
 
 
 def apply_pause(audio, pause, sample_rate):
     """Returns a segment's audio with its closing silence lengthened or cut.
 
-    Only the end of the segment changes, so word times within it still hold
-    and the segments after it simply start later or sooner.
+    Short may trim quiet frames that the engine assigned to its final token.
     """
     if pause is None or pause == "normal":
         return audio
@@ -210,7 +252,7 @@ class KokoroProvider:
                 raise RuntimeError(f"Bundled Kokoro voice is missing: {voice}.pt")
             voice_reference = str(voice_path)
         return self._pipelines[language_code](
-            text, voice=voice_reference, speed=speed, split_pattern=r"\n+"
+            text, voice=voice_reference, speed=speed, split_pattern=KOKORO_SPLIT_PATTERN
         )
 
 
@@ -401,9 +443,10 @@ class GenerationService:
                 if segments_directory is not None:
                     segments_directory = Path(segments_directory).expanduser().resolve()
                     segments_directory.mkdir(parents=True, exist_ok=True)
-                for index, result in enumerate(provider.segments(text, request.voice, request.speed)):
+                results = provider.segments(text, request.voice, request.speed)
+                for index, (result, separator, pause) in enumerate(_paragraph_pauses(results, text, request.pause)):
                     graphemes, _phonemes, audio = result
-                    audio = apply_pause(audio, request.pause, self.audio_io.sample_rate)
+                    audio = apply_pause(audio, pause, self.audio_io.sample_rate)
                     if segments_directory is None:
                         segment_path = Path(temporary_directory) / f"segment-{index}.{request.output_format}"
                     else:
@@ -427,14 +470,21 @@ class GenerationService:
                         for token in getattr(result, "tokens", None) or []:
                             start, end = getattr(token, "start_ts", None), getattr(token, "end_ts", None)
                             if start is not None and end is not None:
-                                words.append({"text": token.text, "start": float(start), "end": float(end)})
+                                start, end = float(start), float(end)
+                                if pause == "short":
+                                    start = min(duration, max(0.0, start))
+                                    end = min(duration, max(start, end))
+                                words.append({"text": token.text, "start": start, "end": end})
                         if not words:
                             # A voice that reports no word times has them read from its audio.
                             words = estimate_word_timings(graphemes, audio, self.audio_io.sample_rate)
                         if segment_ready:
-                            segment_ready({"index": index, "path": str(segment_path),
-                                           "text": graphemes or "", "start": offset,
-                                           "duration": duration, "words": words})
+                            event = {"index": index, "path": str(segment_path),
+                                     "text": graphemes or "", "start": offset,
+                                     "duration": duration, "words": words}
+                            if separator is not None:
+                                event["paragraphSeparator"] = separator
+                            segment_ready(event)
                         offset += duration
                     segment_paths.append(segment_path)
                     segment_count += 1

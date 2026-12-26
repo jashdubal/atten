@@ -20,12 +20,20 @@ public struct TimedSegment: Codable, Equatable, Sendable {
     /// Word times are relative to this segment, even in a combined book.
     public let words: [TimedWord]
 
-    public init(index: Int, text: String, start: Double, duration: Double, words: [TimedWord]) {
+    /// Whitespace stripped between chunks of the same paragraph. An empty
+    /// string joins directly. Nil starts a new paragraph, as on older recordings.
+    public let paragraphSeparator: String?
+
+    public init(
+        index: Int, text: String, start: Double, duration: Double, words: [TimedWord],
+        paragraphSeparator: String? = nil
+    ) {
         self.index = index
         self.text = text
         self.start = start
         self.duration = duration
         self.words = words
+        self.paragraphSeparator = paragraphSeparator
     }
 
     public func estimatingMissingWords() -> TimedSegment {
@@ -56,7 +64,10 @@ public struct TimedSegment: Codable, Equatable, Sendable {
             }
             sentenceStart += sentenceDuration
         }
-        return TimedSegment(index: index, text: text, start: start, duration: duration, words: estimated)
+        return TimedSegment(
+            index: index, text: text, start: start, duration: duration,
+            words: estimated, paragraphSeparator: paragraphSeparator
+        )
     }
 }
 
@@ -98,8 +109,11 @@ public struct NarrationTimings: Codable, Equatable, Sendable {
 
     public func offset(by seconds: Double, startingAt index: Int = 0) -> NarrationTimings {
         NarrationTimings(segments: segments.enumerated().map { position, segment in
-            TimedSegment(index: index + position, text: segment.text, start: segment.start + seconds,
-                         duration: segment.duration, words: segment.words)
+            TimedSegment(
+                index: index + position, text: segment.text, start: segment.start + seconds,
+                duration: segment.duration, words: segment.words,
+                paragraphSeparator: position == 0 ? nil : segment.paragraphSeparator
+            )
         })
     }
 

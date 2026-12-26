@@ -328,6 +328,19 @@ class DurabilityTests(unittest.TestCase):
                 )
 
 
+class IndexedSpeech:
+    """One chunk of a paragraph, with Kokoro's paragraph index."""
+
+    def __init__(self, text_index, text, level):
+        self.text_index = text_index
+        self.graphemes = text
+        self.audio = [level] * 2400 + [0.0] * 4800
+        self.tokens = [types.SimpleNamespace(text=text, start_ts=0.01, end_ts=0.08)]
+
+    def __iter__(self):
+        return iter((self.graphemes, "phonemes", self.audio))
+
+
 class PauseTests(unittest.TestCase):
     """A pause length changes only the silence that closes each segment."""
 
@@ -389,6 +402,94 @@ class PauseTests(unittest.TestCase):
             )
         self.assertEqual([e["words"] for e in events], [[{"text": "Hello", "start": 0.1, "end": 0.4}]] * 2)
         self.assertAlmostEqual(events[1]["start"], 1.1)
+
+    def test_paragraphs_survive_streaming_without_waiting_for_the_next_chunk(self):
+        first = IndexedSpeech(0, "the", 0.25)
+        second = IndexedSpeech(0, "river.", 0.5)
+        third = IndexedSpeech(1, "Home.", 0.75)
+
+        def segments(*_):
+            yield first
+            self.assertEqual(len(events), 1, "Publish the first chunk before requesting another")
+            yield second
+            yield third
+
+        provider = FakeProvider()
+        provider.segments = segments
+        for pause in ("normal", "long", "short"):
+            with self.subTest(pause=pause), TemporaryDirectory() as directory:
+                root = Path(directory)
+                audio_io = FakeAudioIO()
+                events = []
+                GenerationService(provider, audio_io).generate(
+                    GenerationRequest(text="the river.\nHome.", output_directory=root, filename="final",
+                                      output_format="wav", segments_directory=root / "segments",
+                                      pause=pause),
+                    segment_ready=events.append,
+                )
+                self.assertNotIn("paragraphSeparator", events[0])
+                self.assertEqual(events[1].get("paragraphSeparator"), " ")
+                self.assertNotIn("paragraphSeparator", events[2])
+                keep = 3600 if pause == "short" else 7200
+                pad = [0.0] * 14400 if pause == "long" else []
+                expected = first.audio[:keep] + second.audio[:keep] + pad + third.audio[:keep] + pad
+                self.assertEqual(audio_io.writes[-1][1], expected)
+                starts = [0, keep, 2 * keep + len(pad)]
+                for event, start in zip(events, starts):
+                    self.assertAlmostEqual(event["start"] + event["words"][0]["start"], start / 24000 + 0.01)
+                self.assertAlmostEqual(events[-1]["start"] + events[-1]["duration"], len(expected) / 24000)
+
+    def test_continuations_restore_only_the_original_separator(self):
+        provider = FakeProvider()
+        provider.segments = lambda *_: iter([
+            IndexedSpeech(0, "港に", 0.25), IndexedSpeech(0, "着いた。", 0.5),
+            IndexedSpeech(1, "One", 0.25), IndexedSpeech(1, "two", 0.5), IndexedSpeech(1, "three", 0.75),
+        ])
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            events = []
+            GenerationService(provider, FakeAudioIO()).generate(
+                GenerationRequest(text="\n  港に着いた。\n\nOne   two\tthree  \n", output_directory=root,
+                                  filename="book", segments_directory=root / "segments"),
+                segment_ready=events.append,
+            )
+        self.assertEqual([event.get("paragraphSeparator") for event in events], [None, "", None, "   ", "\t"])
+
+    def test_long_does_not_guess_when_kokoro_rewrites_a_paragraph(self):
+        provider = FakeProvider()
+        provider.segments = lambda *_: iter([
+            IndexedSpeech(0, "three", 0.25), IndexedSpeech(0, "3 days.", 0.5),
+            IndexedSpeech(1, "Now.", 0.75),
+        ])
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            audio_io = FakeAudioIO()
+            events = []
+            GenerationService(provider, audio_io).generate(
+                GenerationRequest(text="3 days.\n\nNow.", output_directory=root, filename="book",
+                                  segments_directory=root / "segments", output_format="wav", pause="long"),
+                segment_ready=events.append,
+            )
+        self.assertEqual(events[1].get("paragraphSeparator"), " ")
+        self.assertEqual([len(samples) for _, samples in audio_io.writes[:-1]], [7200, 7200, 21600])
+
+    def test_short_bounds_token_times_to_the_written_audio(self):
+        segment = IndexedSpeech(0, "Home", 0.25)
+        segment.tokens[0].end_ts = 0.2
+        segment.tokens.append(types.SimpleNamespace(text=".", start_ts=0.22, end_ts=0.28))
+        provider = FakeProvider()
+        provider.segments = lambda *_: iter([segment])
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            events = []
+            GenerationService(provider, FakeAudioIO()).generate(
+                GenerationRequest(text="Home.", output_directory=root, filename="book",
+                                  segments_directory=root / "segments", pause="short"),
+                segment_ready=events.append,
+            )
+        self.assertEqual(events[0]["duration"], 0.15)
+        self.assertEqual(events[0]["words"], [{"text": "Home", "start": 0.01, "end": 0.15},
+                                              {"text": ".", "start": 0.15, "end": 0.15}])
 
     def test_an_unknown_pause_is_refused(self):
         with TemporaryDirectory() as directory, self.assertRaisesRegex(ValueError, "Pause"):

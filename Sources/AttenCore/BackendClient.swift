@@ -243,20 +243,24 @@ public final class ProcessBackendClient: TTSGenerating, @unchecked Sendable {
         let start: Double?
         let duration: Double?
         let words: [TimedWord]?
+        let paragraphSeparator: String?
 
         var generationEvent: GenerationEvent? {
             if event == "progress", let message { return .progress(message) }
             if event == "segment", let index, let path, let text, let start, let duration {
                 return .segment(SegmentReady(
                     url: URL(fileURLWithPath: path),
-                    timing: TimedSegment(index: index, text: text, start: start, duration: duration, words: words ?? [])
+                    timing: TimedSegment(
+                        index: index, text: text, start: start, duration: duration,
+                        words: words ?? [], paragraphSeparator: paragraphSeparator
+                    )
                 ))
             }
             return nil
         }
 
         enum CodingKeys: String, CodingKey {
-            case event, message, path, segments, index, text, start, duration, words
+            case event, message, path, segments, index, text, start, duration, words, paragraphSeparator
             case sampleRate = "sample_rate"
         }
     }
