@@ -136,6 +136,26 @@ final class ReadAlongTests: XCTestCase {
         XCTAssertTrue(try pixels(of: other) == pixels(of: reduced), "Clarity should not depend on motion settings")
     }
 
+    @MainActor
+    func testBrowseWhilePausedUntilReturningOrResuming() {
+        let scroll = ReadAlongScroll()
+        scroll.scrolled(to: -300, isPlaying: false)
+        XCTAssertFalse(scroll.isFollowing)
+        scroll.follow()
+        XCTAssertTrue(scroll.isFollowing)
+        XCTAssertEqual(scroll.recall, 1)
+        scroll.scrolled(to: -310, isPlaying: true)
+        scroll.playbackChanged(isPlaying: false)
+        XCTAssertFalse(scroll.isFollowing)
+        scroll.playbackChanged(isPlaying: true)
+        XCTAssertTrue(scroll.isFollowing)
+        XCTAssertEqual(scroll.recall, 2)
+        scroll.willScroll()
+        scroll.scrolled(to: -450, isPlaying: true)
+        XCTAssertTrue(scroll.isFollowing)
+        XCTAssertEqual(scroll.offset, 450)
+    }
+
     // MARK: - Ambient contrast
 
     func testCompositeBlendsTowardTheTopColour() {
