@@ -53,6 +53,7 @@ final class CreateFlowModel {
     /// The narration "Added to Library" is offering to undo.
     private(set) var toastBookID: UUID?
 
+    @ObservationIgnored private var editRevision = 0
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
 
@@ -212,7 +213,30 @@ final class CreateFlowModel {
                 let body = document.chapters.count > 1
                     ? document.chapters.map { "# \($0.title)\n\n\($0.text)" }.joined(separator: "\n\n")
                     : document.chapters.map(\.text).joined(separator: "\n\n")
-                if !trimmedText.isEmpty { saveNow(); detach() }
+                guard state == .empty || state == .editing else { return }
+                if !trimmedText.isEmpty {
+                    guard let app else { return }
+                    saveNow()
+                    guard isSaved, let savedID = draftID else { return }
+                    let revision = editRevision
+                    isSaved = false
+                    // The source file is written synchronously, but its Library entry
+                    // must also be durable before we let go of the editor contents.
+                    do {
+                        try await app.bookshelf.waitForLibrarySave()
+                    } catch {
+                        guard draftID == savedID, state == .editing, editRevision == revision else { return }
+                        errorMessage = "Your draft could not be saved: \(error.localizedDescription)"
+                        return
+                    }
+                    // Even a later autosave could have finished during the wait.
+                    guard draftID == savedID, state == .editing else { return }
+                    guard editRevision == revision else {
+                        errorMessage = "The draft changed while saving. Import the document again."
+                        return
+                    }
+                    detach()
+                }
                 title = document.title
                 text = body
             } catch {
@@ -243,6 +267,7 @@ final class CreateFlowModel {
     // MARK: - Saving
 
     func scheduleSave() {
+        editRevision &+= 1
         isSaved = false
         saveTask?.cancel()
         saveTask = Task { [weak self] in
@@ -270,6 +295,7 @@ final class CreateFlowModel {
             draftID = draft.id
             isSaved = true
         } catch {
+            isSaved = false
             errorMessage = "Your draft could not be saved: \(error.localizedDescription)"
         }
     }
