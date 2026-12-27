@@ -45,6 +45,7 @@ final class ModelStatesRenderTests: XCTestCase {
             library: library
         )
         library.rescanInstalled()
+        await model.bookshelf.load()
         library.discovered = ModelLibrary.fallbackModels
         for modelID in failures.keys { library.download(modelID) }
         for _ in 0..<200 where library.downloads.values.contains(where: { $0.phase == .downloading }) {

@@ -308,9 +308,16 @@ public actor BookLibraryStore {
     }
 
     public func load() throws -> [BookRecord] {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return [] }
+        // Only a missing index means a new library. A denied read must
+        // never be treated as an empty shelf that is safe to save over.
         loadFailed = true
-        let data = try Data(contentsOf: fileURL)
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch CocoaError.fileReadNoSuchFile {
+            loadFailed = false
+            return []
+        }
         if let books = try? decoder.decode([BookRecord].self, from: data) {
             loadFailed = false
             return books

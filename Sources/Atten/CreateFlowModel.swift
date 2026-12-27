@@ -282,6 +282,8 @@ final class CreateFlowModel {
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
+            await self?.app?.bookshelf.load()
+            guard !Task.isCancelled else { return }
             self?.saveNow()
         }
     }

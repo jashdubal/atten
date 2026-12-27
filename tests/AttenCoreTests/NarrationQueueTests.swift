@@ -19,6 +19,7 @@ final class NarrationQueueTests: XCTestCase {
         try directories.prepare()
         generator = GatedGenerator()
         shelf = BookshelfModel(directories: directories, generator: generator)
+        await shelf.load()
     }
 
     override func tearDown() async throws {

@@ -210,6 +210,9 @@ final class AppModel {
     }
 
     func start() async {
+        // Every caller needs the local shelf, even when another caller is
+        // already setting up services or checking for updates.
+        await bookshelf.load()
         guard !hasStarted else { return }
         hasStarted = true
         startRemoteCommands()
@@ -231,7 +234,6 @@ final class AppModel {
             reportStartupProblem(error.localizedDescription)
         }
         library.start()
-        await bookshelf.load()
         // After the shelf has loaded, so a click that launched Atten finds its book.
         SystemNotifications.shared.open = { [weak self] bookID in
             self?.section = .library
@@ -244,7 +246,7 @@ final class AppModel {
             playbackBookSnapshot = book
             start(track, autoplay: false, position: book.listeningPosition)
         }
-        if settings.checksForUpdates { await checkForUpdate() }
+        if settings.checksForUpdates { Task { await checkForUpdate() } }
     }
 
     /// macOS kills the bundled engine while it is still marked as downloaded,
@@ -1216,6 +1218,18 @@ final class AppModel {
         playbackBookSnapshot = nil
         bookshelf.cleanRetiredAudio()
         nowPlaying.clear()
+    }
+
+    /// A draft typed during launch may still be waiting for its first
+    /// autosave. Finish it before the termination handler flushes the shelf.
+    func saveStartupDraftIfNeeded() async throws {
+        guard !bookshelf.isLoaded, createFlow.state == .editing else { return }
+        await bookshelf.load()
+        guard await createFlow.saveBeforeReplacing() else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: createFlow.errorMessage ?? "The draft could not be saved."
+            ])
+        }
     }
 
     func prepareForTermination() {
