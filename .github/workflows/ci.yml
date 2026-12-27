@@ -27,6 +27,8 @@ jobs:
           python-version: "3.12.8"
       - name: Validate locked dependencies
         run: uv lock --check
+      - name: Prepare locked dependencies for offline backend tests
+        run: uv sync --frozen
       - name: Test Swift application
         run: swift test
       - name: Test Python backend

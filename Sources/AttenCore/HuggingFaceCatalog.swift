@@ -71,12 +71,12 @@ public enum HFSort: String, CaseIterable, Identifiable, Sendable {
 /// Discovers compatible TTS repositories on the Hugging Face Hub and resolves
 /// their exact download size from the repository file manifest.
 public struct HuggingFaceCatalog: Sendable {
-    public static let userAgent = "Atten/0.2.4"
+    public static let userAgent = "Atten"
 
     private let session: URLSession
 
-    public init(session: URLSession = .shared) {
-        self.session = session
+    public init(session: URLSession? = nil) {
+        self.session = session ?? MetadataSession.shared
     }
 
     // MARK: - Search
@@ -84,6 +84,7 @@ public struct HuggingFaceCatalog: Sendable {
     public func search(query: String, language: String?, sort: HFSort) async -> [HFModel] {
         var models: [String: HFModel] = [:]
         for url in Self.queryURLs(query: query, language: language, sort: sort) {
+            guard !Task.isCancelled else { return [] }
             guard let items = try? await fetchModels(from: url) else { continue }
             for model in items where models[model.id] == nil {
                 models[model.id] = model
@@ -142,7 +143,7 @@ public struct HuggingFaceCatalog: Sendable {
     /// Sums the files the downloader actually fetches, so the advertised size
     /// matches what lands on disk.
     public func exactByteCount(for modelID: String) async -> Int64 {
-        guard let url = URL(
+        guard !Task.isCancelled, let url = URL(
             string: "https://huggingface.co/api/models/\(modelID)/tree/main?recursive=true"
         ) else { return 0 }
         var request = URLRequest(url: url, timeoutInterval: 15)

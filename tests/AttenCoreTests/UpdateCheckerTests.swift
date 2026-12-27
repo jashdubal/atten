@@ -10,6 +10,15 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertThrowsError(try UpdateChecker.validateDistributionSignature(directory))
     }
 
+    func testUnverifiedResponsesCannotConfirmTheAppIsCurrent() throws {
+        for status in [302, 403, 200] {
+            let response = try XCTUnwrap(HTTPURLResponse(
+                url: UpdateChecker.latestReleaseURL, statusCode: status, httpVersion: nil, headerFields: nil
+            ))
+            XCTAssertThrowsError(try UpdateChecker.checkedRelease(Data("invalid".utf8), response: response))
+        }
+    }
+
     func testVersionComparison() {
         XCTAssertTrue(UpdateChecker.isVersion("0.2.5", newerThan: "0.2.4"))
         XCTAssertTrue(UpdateChecker.isVersion("0.10.0", newerThan: "0.9.9"))

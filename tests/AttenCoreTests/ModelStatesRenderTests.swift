@@ -36,8 +36,10 @@ final class ModelStatesRenderTests: XCTestCase {
         let library = ModelLibrary(
             store: ModelStore(root: directory.appendingPathComponent("models", isDirectory: true)),
             downloader: StubDownloader { modelID in throw BackendError.processFailed(failures[modelID] ?? "") },
+            deliveryNotice: "Local test double. No network or retention.",
             sizeCacheURL: directory.appendingPathComponent("sizes.json")
         )
+        library.setDownloadsEnabled(true)
         let model = AppModel(
             directories: AppDirectories(applicationSupport: directory),
             settingsStore: SettingsStore(defaults: defaults),

@@ -101,6 +101,17 @@ public struct ModelStore: Sendable {
         return isComplete(directory(for: modelID))
     }
 
+    /// A large weight alone can be a legacy installation or just the first
+    /// file of a paused transfer. Pending downloads need positive evidence.
+    public func finishedPendingDownload(_ modelID: String) -> Bool {
+        if modelID.caseInsensitiveCompare(Self.kokoroID) == .orderedSame { return true }
+        let directory = directory(for: modelID)
+        guard isComplete(directory) else { return false }
+        if isXTTS(modelID) { return isXTTSInstalled }
+        return (try? directory.appendingPathComponent(".atten_complete")
+            .resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+    }
+
     public func delete(_ modelID: String) throws {
         guard modelID.caseInsensitiveCompare(Self.kokoroID) != .orderedSame else {
             throw ModelStoreError.bundledModelIsNotRemovable

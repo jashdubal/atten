@@ -64,8 +64,10 @@ final class ModelDownloadStateTests: XCTestCase {
         library = ModelLibrary(
             store: store,
             downloader: StubDownloader(run: run),
+            deliveryNotice: "Local test double. No network or retention.",
             sizeCacheURL: root.appendingPathComponent("sizes.json")
         )
+        library.setDownloadsEnabled(true)
         model = AppModel(
             directories: AppDirectories(applicationSupport: root),
             settingsStore: SettingsStore(defaults: defaults),

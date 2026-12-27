@@ -32,6 +32,7 @@ final class VoicesSettingsRenderTests: XCTestCase {
             settingsStore: SettingsStore(defaults: defaults),
             generator: ImmediateGenerator()
         )
+        model.library.start()
         model.settings.outputDirectory = "~/Music/Atten"
         model.settings.favoriteVoiceIDs = ["bf_emma"]
         // One switch off and one on, to judge both states' contrast.

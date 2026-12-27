@@ -96,6 +96,7 @@ public final class ProcessModelDownloader: ModelDownloading, @unchecked Sendable
         defer { errorPipe.fileHandleForReading.readabilityHandler = nil }
 
         try await withTaskCancellationHandler {
+            try Task.checkCancellation()
             try child.run()
             if isStopped(modelID) { child.terminate() }
 

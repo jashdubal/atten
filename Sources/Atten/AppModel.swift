@@ -290,20 +290,46 @@ final class AppModel {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.4.0"
     }
 
-    /// Launch checks stay silent when offline; manual checks report the outcome.
+    @ObservationIgnored var lookupRelease: (String) async throws -> AppRelease? = { version in
+        try await UpdateChecker.newerRelease(than: version)
+    }
+    @ObservationIgnored private var launchCheck: Task<AppRelease?, Error>?
+
+    func setLaunchUpdateChecks(_ enabled: Bool) {
+        settings.checksForUpdates = enabled
+        if !enabled { launchCheck?.cancel() }
+        saveSettings()
+    }
+
+    /// Launch checks stay silent when offline. A manual check grants one request.
     func checkForUpdate(manual: Bool = false) async {
+        guard manual || settings.checksForUpdates else { return }
         guard Bundle.main.bundleURL.pathExtension == "app" else {
             if manual { updateMessage = "Update checks only run in the installed app." }
             return
         }
-        guard !isCheckingForUpdate else { return }
+        await performUpdateCheck(manual: manual)
+    }
+
+    func performUpdateCheck(manual: Bool) async {
+        guard manual || settings.checksForUpdates, !isCheckingForUpdate else { return }
         isCheckingForUpdate = true
-        defer { isCheckingForUpdate = false }
+        defer {
+            launchCheck = nil
+            isCheckingForUpdate = false
+        }
+        let request = Task {
+            try Task.checkCancellation()
+            return try await lookupRelease(appVersion)
+        }
+        if !manual { launchCheck = request }
         do {
-            availableUpdate = try await UpdateChecker.newerRelease(than: appVersion)
+            let result = try await request.value
+            guard !request.isCancelled else { return }
+            availableUpdate = result
             if manual, availableUpdate == nil { updateMessage = "You're on the latest version (\(appVersion))." }
         } catch {
-            if manual { updateMessage = "Couldn't reach GitHub. Check your internet connection." }
+            if manual { updateMessage = "Couldn’t verify the latest release on GitHub. Try again later." }
         }
     }
 
@@ -320,8 +346,12 @@ final class AppModel {
         isInstallingUpdate = false
     }
 
+    // Checking release metadata does not authorize redirects to file hosts.
+    // A verified delivery disclosure is required before enabling installation.
+    let updateDeliveryNotice: String? = nil
+
     func installUpdate() {
-        guard let release = availableUpdate, !isInstallingUpdate else { return }
+        guard updateDeliveryNotice != nil, let release = availableUpdate, !isInstallingUpdate else { return }
         isInstallingUpdate = true
         Task {
             do {
