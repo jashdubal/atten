@@ -26,7 +26,7 @@ struct AttenApp: App {
                     Task {
                         await model.start()
                         model.returnToShelf()
-                        await model.bookshelf.importBook(from: url, defaults: model.settings)
+                        await model.importLibraryBook(from: url)
                     }
                 }
         }

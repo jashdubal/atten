@@ -309,7 +309,11 @@ final class BookshelfModel {
     /// Copies the book into Atten's own library folder and reads it into
     /// chapters. Extraction walks every page, so it runs off the main actor.
     @discardableResult
-    func importBook(from url: URL, defaults: AppSettings) async -> ImportResult? {
+    func importBook(
+        from url: URL,
+        defaults: AppSettings,
+        reviewPDF: (PDFImportReview) -> Bool = { _ in false }
+    ) async -> ImportResult? {
         // Finder can send separate Open events for the same selection.
         // Hand off directly to the next caller, including after cancellation.
         if isImporting {
@@ -351,11 +355,23 @@ final class BookshelfModel {
                     try DocumentImporter.extract(from: destination)
                 }.value
                 let hash = ContentHash.of(document.chapters.map(\.text).joined(separator: "\n"))
-                if let existingID = existingBook(withContentHash: hash) {
-                    // The text is already on the shelf, so the copy just made
-                    // was only ever temporary — discard it rather than
-                    // leaving a second file no book record points to.
-                    try? FileManager.default.removeItem(at: destination)
+                let match = existingBook(withContentHash: hash)
+                if format == .pdf, match != nil || !document.pagesWithoutText.isEmpty {
+                    let review = PDFImportReview(
+                        filename: url.lastPathComponent,
+                        pagesWithoutText: document.pagesWithoutText,
+                        existingTitle: match.flatMap { self.book(id: $0)?.title }
+                    )
+                    guard !Task.isCancelled, reviewPDF(review), !Task.isCancelled else {
+                        try FileManager.default.removeItem(at: destination)
+                        return nil
+                    }
+                }
+                if let existingID = match {
+                    try FileManager.default.removeItem(at: destination)
+                    // The PDF review already offered to open this book.
+                    // Other formats keep the shelf highlight and toast.
+                    if format == .pdf { return .alreadyInLibrary(existingID) }
                     let existingTitle = book(id: existingID)?.title ?? document.title
                     importSuccessMessage = "\(existingTitle) is already in your library."
                     successMessage = importSuccessMessage

@@ -495,7 +495,7 @@ struct LibraryView: View {
                 guard let url = await provider.fileURL(),
                       DocumentImporter.supportedExtensions
                           .contains(url.pathExtension.lowercased()) else { continue }
-                await shelf.importBook(from: url, defaults: model.settings)
+                await model.importLibraryBook(from: url)
             }
         }
         return true

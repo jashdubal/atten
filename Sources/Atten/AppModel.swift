@@ -918,6 +918,18 @@ final class AppModel {
         saveSettings()
     }
 
+    /// Panel, drop and Open With share the same review before committing.
+    func importLibraryBook(
+        from url: URL,
+        reviewPDF: (PDFImportReview) -> Bool = { $0.confirm() }
+    ) async {
+        let result = await bookshelf.importBook(from: url, defaults: settings, reviewPDF: reviewPDF)
+        if case let .alreadyInLibrary(id) = result, BookFormat.resolve(for: url) == .pdf {
+            returnToShelf()
+            openInLibrary(.book(id))
+        }
+    }
+
     func openBookImportPanel() {
         let panel = NSOpenPanel()
         panel.title = "Add to Atten"
@@ -933,7 +945,7 @@ final class AppModel {
         Task { [weak self] in
             guard let self else { return }
             for url in urls {
-                await bookshelf.importBook(from: url, defaults: settings)
+                await importLibraryBook(from: url)
             }
         }
     }
