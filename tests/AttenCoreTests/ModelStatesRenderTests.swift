@@ -96,8 +96,8 @@ final class ModelStatesRenderTests: XCTestCase {
                 .background(AttenColor.surface)
                 .clipShape(RoundedRectangle(cornerRadius: AttenRadius.card))
                 .padding(AttenSpacing.lg),
-                dark: dark, size: CGSize(width: 900, height: 300),
-                to: renderDir.appendingPathComponent("voices-\(suffix).png")
+                dark: dark, size: CGSize(width: 720, height: 340),
+                to: renderDir.appendingPathComponent("voice-downloads-\(suffix).png")
             )
         }
 
