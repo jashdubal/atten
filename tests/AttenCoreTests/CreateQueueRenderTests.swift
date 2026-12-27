@@ -32,6 +32,7 @@ final class CreateQueueRenderTests: XCTestCase {
             try? FileManager.default.removeItem(at: workspace)
         }
         model.settings.defaultFormat = .wav
+        await model.bookshelf.load()
 
         let running = try model.bookshelf.saveDraft(
             title: "The Long Voyage", text: "Already narrating.", voiceID: "af_heart", defaults: model.settings

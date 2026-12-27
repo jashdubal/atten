@@ -36,6 +36,7 @@ final class NarrationQueueRenderTests: XCTestCase {
 
         // One book generating, one waiting its turn, one paused.
         let shelf = model.bookshelf
+        await shelf.load()
         let running = try draft("The Long Voyage", chapters: 4, in: model)
         let waiting = try draft("Letters Home", chapters: 3, in: model)
         let paused = try draft("A Field Guide to Clouds", chapters: 6, in: model)

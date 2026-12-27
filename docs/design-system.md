@@ -179,6 +179,13 @@ grayscale print with a native title. Hide the printed title at thumbnail
 sizes and keep the accessible book name in the caption. The action menu
 belongs beside that caption so it never covers a title or a warning.
 
+## Mac navigation
+
+Pair the Atten name with a static waveform. Reserve a trailing dot and
+a stronger neutral fill for the current section. Hover changes the fill
+only. Keyboard focus keeps its own outline. Keep the queue at the foot
+of the sidebar and use the native split view for sizing and collapse.
+
 ## Mac listening surfaces
 
 The player uses the Library's artwork and stable jacket key. Keep the
@@ -198,7 +205,8 @@ The document target reuses the Library contour print. Keep its supported
 formats and import actions visible while idle. Use the ink and paper
 variant of the primary button for Import and Generate. Disabled actions
 retain their reason. Use the monochrome waveform for the selected narrator
-and keep voice colors available in the casting sheet.
+and in the casting sheet. Give preview its own corner, separate from the
+selection checkmark. Keep model availability visible below the description.
 
 Align the draft title, native text editor and save status to a common
 680-point column. The editor uses 19-point system type on a 30-point line.

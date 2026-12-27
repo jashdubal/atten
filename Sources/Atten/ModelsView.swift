@@ -43,12 +43,8 @@ struct ModelsView: View {
                                 }
                             }
                         }
-                        .padding(.vertical, AttenSpacing.xxs)
-                        .background(AttenColor.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: AttenRadius.card))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: AttenRadius.card)
-                                .stroke(AttenColor.separator.opacity(0.72), lineWidth: 1)
+                        .overlay(alignment: .top) {
+                            Rectangle().fill(AttenColor.hairline).frame(height: 1)
                         }
                     }
                 }
@@ -57,7 +53,7 @@ struct ModelsView: View {
                 .padding(.horizontal, SettingsColumn.gutter)
                 .padding(.top, AttenSpacing.xs)
                 .attenScrollPadding()
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, alignment: .top)
             }
         }
         .confirmationDialog(
@@ -90,8 +86,8 @@ struct ModelsView: View {
             }
             Spacer()
             Text("\(library.installed.count) installed")
-                .font(AttenTypography.callout)
-                .foregroundStyle(AttenColor.textSecondary)
+                .attenText(.label)
+                .foregroundStyle(AttenColor.text2)
         }
     }
 
@@ -176,7 +172,7 @@ private struct ModelRow: View {
             HStack(spacing: AttenSpacing.sm) {
                 Image(systemName: isInstalled ? "checkmark.seal.fill" : "shippingbox")
                     .font(.system(size: 18))
-                    .foregroundStyle(isInstalled ? AttenColor.success : AttenColor.text2)
+                    .foregroundStyle(isInstalled ? AttenColor.text1 : AttenColor.text2)
                     .frame(width: 36, height: 36)
                     .background(AttenColor.surfaceMuted)
                     .clipShape(RoundedRectangle(cornerRadius: AttenRadius.control))
@@ -255,12 +251,12 @@ private struct ModelRow: View {
         case nil:
             if isBundled {
                 Text("BUNDLED")
-                    .font(AttenTypography.callout.weight(.semibold))
-                    .foregroundStyle(AttenColor.success)
+                    .attenText(.label)
+                    .foregroundStyle(AttenColor.text1)
             } else if isInstalled {
                 Text("INSTALLED")
-                    .font(AttenTypography.callout.weight(.semibold))
-                    .foregroundStyle(AttenColor.success)
+                    .attenText(.label)
+                    .foregroundStyle(AttenColor.text1)
                 Button(role: .destructive, action: onDelete) {
                     Image(systemName: "trash")
                 }

@@ -119,6 +119,7 @@ final class AttenAppDelegate: NSObject, NSApplicationDelegate {
         model.prepareForTermination()
         Task {
             do {
+                try await model.saveStartupDraftIfNeeded()
                 try await model.bookshelf.stopAndSave()
                 try model.finishPendingUpdate()
                 sender.reply(toApplicationShouldTerminate: true)

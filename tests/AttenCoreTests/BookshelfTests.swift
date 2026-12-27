@@ -537,7 +537,8 @@ final class BookshelfTests: XCTestCase {
 
     // MARK: - Drafts
 
-    func testSavingADraftWritesATextFileAndASilentSingleChapterBook() throws {
+    func testSavingADraftWritesATextFileAndASilentSingleChapterBook() async throws {
+        await shelf.load()
         let draft = try shelf.saveDraft(title: "My Draft", text: "Some text to narrate.", voiceID: "af_heart", defaults: settings())
 
         XCTAssertEqual(shelf.books.map(\.id), [draft.id])
@@ -549,7 +550,8 @@ final class BookshelfTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: draft.sourceURL, encoding: .utf8), "Some text to narrate.")
     }
 
-    func testSavingADraftAgainWithTheSameIDUpdatesItInPlace() throws {
+    func testSavingADraftAgainWithTheSameIDUpdatesItInPlace() async throws {
+        await shelf.load()
         let first = try shelf.saveDraft(title: "Draft One", text: "First version.", voiceID: "af_heart", defaults: settings())
 
         let updated = try shelf.saveDraft(
@@ -563,7 +565,8 @@ final class BookshelfTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: updated.sourceURL, encoding: .utf8), "Second version.")
     }
 
-    func testUpdatingADraftKeepsListeningStateAndNewDraftsGenerateAtNormalSpeed() throws {
+    func testUpdatingADraftKeepsListeningStateAndNewDraftsGenerateAtNormalSpeed() async throws {
+        await shelf.load()
         var defaults = settings()
         defaults.defaultSpeed = 1.4
         let first = try shelf.saveDraft(title: "Draft", text: "First.", voiceID: "af_heart", defaults: defaults)
@@ -583,7 +586,8 @@ final class BookshelfTests: XCTestCase {
     /// A draft is a book with its own dedicated text file, so `remove(_:)` —
     /// which already deletes only one book's own source file — needs no
     /// special case for drafts.
-    func testRemovingADraftDeletesOnlyItsOwnTextFile() throws {
+    func testRemovingADraftDeletesOnlyItsOwnTextFile() async throws {
+        await shelf.load()
         let keep = try shelf.saveDraft(title: "Keep", text: "Keep me.", voiceID: "af_heart", defaults: settings())
         let discard = try shelf.saveDraft(title: "Discard", text: "Discard me.", voiceID: "af_heart", defaults: settings())
 
@@ -595,6 +599,7 @@ final class BookshelfTests: XCTestCase {
     }
 
     func testADraftReloadsWithItsTextIntact() async throws {
+        await shelf.load()
         let draft = try shelf.saveDraft(title: "Reload Me", text: "Text that must survive a reload.", voiceID: "af_heart", defaults: settings())
         try await shelf.flushPersistence()
 
