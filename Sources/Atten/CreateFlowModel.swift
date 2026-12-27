@@ -53,6 +53,7 @@ final class CreateFlowModel {
     /// The narration "Added to Library" is offering to undo.
     private(set) var toastBookID: UUID?
 
+    @ObservationIgnored private(set) var hasPendingStartupEdit = false
     @ObservationIgnored private var editRevision = 0
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
@@ -276,11 +277,14 @@ final class CreateFlowModel {
     }
 
     func scheduleSave() {
+        if app?.bookshelf.isLoaded == false { hasPendingStartupEdit = true }
         editRevision &+= 1
         isSaved = false
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            await self?.app?.bookshelf.load()
             guard !Task.isCancelled else { return }
             self?.saveNow()
         }
@@ -303,6 +307,7 @@ final class CreateFlowModel {
             )
             draftID = draft.id
             isSaved = true
+            hasPendingStartupEdit = false
         } catch {
             isSaved = false
             errorMessage = "Your draft could not be saved: \(error.localizedDescription)"
@@ -343,6 +348,7 @@ final class CreateFlowModel {
             )
             draftID = draft.id
             isSaved = true
+            hasPendingStartupEdit = false
         } catch {
             errorMessage = "Your draft could not be saved: \(error.localizedDescription)"
             return
@@ -491,6 +497,7 @@ final class CreateFlowModel {
         chapterDetection = .auto
         pronunciations = []
         pauseLength = .normal
+        hasPendingStartupEdit = false
         saveTask?.cancel()
     }
 

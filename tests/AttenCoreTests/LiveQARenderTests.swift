@@ -25,22 +25,21 @@ final class LiveQARenderTests: XCTestCase {
         let suite = "AttenLiveQARender.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let model = AppModel(
+        let empty = AppModel(
             directories: AppDirectories(applicationSupport: directory),
             settingsStore: SettingsStore(defaults: defaults),
             generator: ImmediateGenerator()
         )
-        model.settings.defaultFormat = .wav
-        await model.bookshelf.load()
+        await empty.bookshelf.load()
 
         for dark in [false, true] {
             let suffix = dark ? "dark" : "light"
             try write(
-                try await renderImage(LibraryView(model: model), dark: dark, size: CGSize(width: 900, height: 560)),
+                try await renderImage(LibraryView(model: empty), dark: dark, size: CGSize(width: 900, height: 560)),
                 to: renderDir.appendingPathComponent("library-empty-\(suffix).png")
             )
             try write(
-                try await renderImage(LibraryView(model: model), dark: dark, size: CGSize(width: 360, height: 680)),
+                try await renderImage(LibraryView(model: empty), dark: dark, size: CGSize(width: 360, height: 680)),
                 to: renderDir.appendingPathComponent("library-empty-narrow-\(suffix).png")
             )
         }
@@ -58,6 +57,13 @@ final class LiveQARenderTests: XCTestCase {
         book.chapters[0].startTime = 0
         book.chapters[0].endTime = 4
         try await BookLibraryStore(fileURL: AppDirectories(applicationSupport: directory).booksFile).save([book])
+        // The populated fixture starts with its own initial read.
+        let model = AppModel(
+            directories: AppDirectories(applicationSupport: directory),
+            settingsStore: SettingsStore(defaults: defaults),
+            generator: ImmediateGenerator()
+        )
+        model.settings.defaultFormat = .wav
         await model.bookshelf.load()
         let loaded = try XCTUnwrap(model.bookshelf.book(id: book.id))
         model.listen(to: loaded)

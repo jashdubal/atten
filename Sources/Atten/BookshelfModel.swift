@@ -73,6 +73,9 @@ final class BookshelfModel {
     /// Narrations in the order they take the engine, the running one
     /// included until it ends.
     private(set) var queue: [QueuedNarration] = []
+    @ObservationIgnored private var initialLoad: Task<Void, Never>?
+    @ObservationIgnored private var waitingImports: [CheckedContinuation<Void, Never>] = []
+    private(set) var isLoaded = false
     private(set) var isImporting = false
     private(set) var duplicateImport: DuplicateImportEvent?
     /// How many chapters of each book have narration on disk.
@@ -226,11 +229,28 @@ final class BookshelfModel {
         shelfQueryCache = nil
     }
 
+    /// The window, Finder and a drop can all arrive before the first read
+    /// finishes. Share that read, and allow another attempt after a failure.
     func load() async {
+        guard !isLoaded else { return }
+        if let initialLoad {
+            await initialLoad.value
+            return
+        }
+        let task = Task {
+            await readLibrary()
+            initialLoad = nil
+        }
+        initialLoad = task
+        await task.value
+    }
+
+    private func readLibrary() async {
         do {
             let saved = await positions.load()
             let loaded = try await store.load().sorted { $0.addedAt > $1.addedAt }
                 .map { var book = $0; book.adopt(saved[book.id]); return book }
+            let recovered = await store.recoveredFileURL
             books = await Task.detached(priority: .utility) {
                 loaded.map { original in
                     var book = original
@@ -266,7 +286,8 @@ final class BookshelfModel {
             }.value
             refreshNarrationCounts()
             restoreQueue()
-            if let recovered = await store.recoveredFileURL {
+            isLoaded = true
+            if let recovered {
                 errorMessage = "Some library records could not be read. The original is preserved at \(recovered.path)."
             }
             // Interrupted preparation is resumed only by an explicit user action.
@@ -289,14 +310,24 @@ final class BookshelfModel {
     /// chapters. Extraction walks every page, so it runs off the main actor.
     @discardableResult
     func importBook(from url: URL, defaults: AppSettings) async -> ImportResult? {
-        guard !isImporting else { return nil }
+        // Finder can send separate Open events for the same selection.
+        // Hand off directly to the next caller, including after cancellation.
+        if isImporting {
+            await withCheckedContinuation { waitingImports.append($0) }
+        }
+        isImporting = true
+        defer {
+            if waitingImports.isEmpty { isImporting = false }
+            else { waitingImports.removeFirst().resume() }
+        }
+        guard !Task.isCancelled else { return nil }
         errorMessage = nil
         successMessage = nil
         cancelledMessage = nil
         importErrorMessage = nil
         importSuccessMessage = nil
-        isImporting = true
-        defer { isImporting = false }
+        await load()
+        guard isLoaded, !Task.isCancelled else { return nil }
 
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
@@ -407,6 +438,10 @@ final class BookshelfModel {
 
     // MARK: - Drafts
 
+    private struct LibraryNotReady: LocalizedError {
+        var errorDescription: String? { "The Library hasn’t finished loading. Try saving again when it’s ready." }
+    }
+
     /// Saves Create-flow text as a silent (not yet narrated) book, so
     /// generation can reuse `narrate` — checkpointing, resuming, and
     /// continuing if the view is left — instead of a separate draft path.
@@ -428,6 +463,11 @@ final class BookshelfModel {
         pronunciations: [Pronunciation] = [],
         pauseLength: PauseLength = .normal
     ) throws -> BookRecord {
+        // This synchronous path also writes the source of an existing draft.
+        // Refuse before touching either file if the shelf is unavailable.
+        guard isLoaded else {
+            throw LibraryNotReady()
+        }
         let resolvedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let displayTitle = resolvedTitle.isEmpty ? "Untitled" : resolvedTitle
         let bookID = id ?? UUID()
