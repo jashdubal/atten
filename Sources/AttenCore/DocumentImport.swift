@@ -20,11 +20,15 @@ public struct ExtractedDocument: Equatable, Sendable {
     public let title: String
     public let author: String?
     public let chapters: [DocumentChapter]
+    /// One-based physical PDF page numbers with no text after normalization.
+    /// Even a selectable footer counts as text on an otherwise scanned page.
+    public let pagesWithoutText: [Int]
 
-    public init(title: String, author: String?, chapters: [DocumentChapter]) {
+    public init(title: String, author: String?, chapters: [DocumentChapter], pagesWithoutText: [Int] = []) {
         self.title = title
         self.author = author
         self.chapters = chapters
+        self.pagesWithoutText = pagesWithoutText
     }
 }
 
@@ -150,8 +154,11 @@ enum PDFTextExtractor {
         guard let document = PDFDocument(url: url), !document.isLocked, document.pageCount > 0 else {
             throw DocumentImportError.unreadable(url.lastPathComponent)
         }
-        let pages = (0..<document.pageCount).map {
-            DocumentText.normalize(document.page(at: $0)?.string ?? "")
+        var pagesWithoutText: [Int] = []
+        let pages = (0..<document.pageCount).map { index in
+            let text = DocumentText.normalize(document.page(at: index)?.string ?? "")
+            if text.isEmpty { pagesWithoutText.append(index + 1) }
+            return text
         }
         let marks = outlineMarks(in: document) ?? evenMarks(pageCount: pages.count)
 
@@ -172,7 +179,8 @@ enum PDFTextExtractor {
             title: nonEmpty(attributes?[PDFDocumentAttribute.titleAttribute] as? String)
                 ?? url.deletingPathExtension().lastPathComponent,
             author: nonEmpty(attributes?[PDFDocumentAttribute.authorAttribute] as? String),
-            chapters: chapters
+            chapters: chapters,
+            pagesWithoutText: pagesWithoutText
         )
     }
 

@@ -41,6 +41,87 @@ final class BookshelfTests: XCTestCase {
         XCTAssertTrue(book.sourceExists)
     }
 
+    func testPartialPDFCanBeCancelledAndRetriedBeforeAnythingIsSaved() async throws {
+        let url = try makePDF(pages: ["First.", "", "Last."])
+        let original = try Data(contentsOf: url)
+        var prompts = 0
+        let cancelled = await shelf.importBook(from: url, defaults: settings()) { review in
+            prompts += 1
+            XCTAssertEqual(review.pagesWithoutText, [2])
+            XCTAssertNil(review.existingTitle)
+            XCTAssertTrue(shelf.books.isEmpty)
+            return false
+        }
+        XCTAssertNil(cancelled)
+        XCTAssertEqual(prompts, 1)
+        XCTAssertFalse(shelf.isImporting)
+        XCTAssertNil(shelf.importErrorMessage)
+        XCTAssertNil(shelf.importSuccessMessage)
+        XCTAssertTrue(shelf.books.isEmpty)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: directories.bookSources.path).isEmpty)
+
+        let result = await shelf.importBook(from: url, defaults: settings()) { _ in true }
+        guard case let .imported(book) = result else { return XCTFail("Expected a retry to succeed") }
+        XCTAssertEqual(book.chapters.map(\.text), ["First.\n\nLast."])
+        XCTAssertEqual(try Data(contentsOf: book.sourceURL), original)
+        XCTAssertEqual(try Data(contentsOf: url), original)
+    }
+
+    func testPDFReviewCombinesMissingPagesAndMatchWithoutChangingThePriorBook() async throws {
+        let first = try makePDF(pages: ["First.", "Last."])
+        let second = try makePDF(pages: ["First.", "", "Last."])
+        await shelf.importBook(from: first, defaults: settings()) { _ in
+            XCTFail("A complete new PDF needs no review")
+            return false
+        }
+        let prior = try XCTUnwrap(shelf.books.first)
+        shelf.saveListeningPosition(42, for: prior.id)
+        try await shelf.flushPersistence()
+        let stored = try Data(contentsOf: directories.booksFile)
+        var prompts = 0
+        for accept in [false, true] {
+            let result = await shelf.importBook(from: second, defaults: settings()) { review in
+                prompts += 1
+                XCTAssertEqual(review.filename, second.lastPathComponent)
+                XCTAssertEqual(review.pagesWithoutText, [2])
+                XCTAssertEqual(review.existingTitle, prior.title)
+                return accept
+            }
+            XCTAssertEqual(result, accept ? .alreadyInLibrary(prior.id) : nil)
+            XCTAssertNil(shelf.duplicateImport)
+            XCTAssertNil(shelf.importSuccessMessage)
+            XCTAssertEqual(try Data(contentsOf: directories.booksFile), stored)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directories.bookSources.path).count, 1)
+        }
+        XCTAssertEqual(prompts, 2)
+        let reopened = BookshelfModel(directories: directories, generator: ImmediateGenerator())
+        await reopened.load()
+        XCTAssertEqual(reopened.books.map(\.id), [prior.id])
+        XCTAssertEqual(reopened.book(id: prior.id)?.listeningPosition, 42)
+        XCTAssertEqual(try Data(contentsOf: prior.sourceURL), try Data(contentsOf: first))
+    }
+
+    func testCompletePDFMatchOpensExistingOnlyAfterConfirmation() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = AppModel(directories: directories, settingsStore: SettingsStore(defaults: defaults),
+                             generator: ImmediateGenerator())
+        let source = try makePDF(pages: ["The same text."])
+        await model.importLibraryBook(from: source)
+        let prior = try XCTUnwrap(model.bookshelf.books.first)
+        await model.importLibraryBook(from: source) { _ in false }
+        XCTAssertTrue(model.libraryPath.isEmpty)
+        await model.importLibraryBook(from: source) { review in
+            XCTAssertEqual(review.existingTitle, prior.title)
+            XCTAssertTrue(review.pagesWithoutText.isEmpty)
+            return true
+        }
+        XCTAssertEqual(model.libraryPath, [.book(prior.id)])
+        XCTAssertEqual(model.bookshelf.books.count, 1)
+        try await model.bookshelf.flushPersistence()
+    }
+
     func testImportingTheSameContentUnderADifferentNameDedupes() async throws {
         let first = try writeText("Once upon a time, in a house on a hill.", named: "story.txt")
         let result = await shelf.importBook(from: first, defaults: settings())
