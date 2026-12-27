@@ -140,6 +140,43 @@ final class LibraryStartupTests: XCTestCase {
         try await checkRelaunch(app.bookshelf, added: [draft])
     }
 
+    func testQuitRetriesAnEarlySaveRefusedBeforeTheShelfLoaded() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppModel(directories: directories, settingsStore: SettingsStore(defaults: defaults),
+                           generator: ImmediateGenerator())
+        app.createFlow.text = "Keep the edit."
+        app.createFlow.saveNow()
+        XCTAssertFalse(app.createFlow.isSaved)
+        await app.bookshelf.load()
+        try await app.saveStartupDraftIfNeeded()
+        let draft = try XCTUnwrap(app.bookshelf.books.first { $0.id != prior.id })
+        XCTAssertEqual(draft.chapters.first?.text, "Keep the edit.")
+        try await checkRelaunch(app.bookshelf, added: [draft])
+    }
+
+    func testStartupDoesNotReplaceASelectionMadeAfterTheShelfLoaded() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppModel(directories: directories, settingsStore: SettingsStore(defaults: defaults),
+                           generator: ImmediateGenerator())
+        var book = try XCTUnwrap(prior)
+        book.audioPath = try ListeningTests.silentAudio(seconds: 40, in: root).path
+        book.chapters[0].startTime = 0
+        book.chapters[0].endTime = 40
+        try await BookLibraryStore(fileURL: directories.booksFile).save([book])
+        await app.bookshelf.load()
+        app.restoreStartupPlayback()
+        XCTAssertEqual(app.activeAudioURL, book.audioURL)
+        let chosen = PlaybackTrack(url: try ListeningTests.silentAudio(seconds: 4, in: root))
+        app.play(tracks: [chosen], autoplay: false)
+        defer { app.closePlayer() }
+        app.restoreStartupPlayback()
+        XCTAssertEqual(app.activeAudioURL, chosen.url)
+    }
+
     private func makeShelf() -> BookshelfModel {
         BookshelfModel(directories: directories, generator: ImmediateGenerator())
     }

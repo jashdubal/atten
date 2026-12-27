@@ -239,6 +239,14 @@ final class AppModel {
             self?.section = .library
             self?.openInLibrary(.book(bookID))
         }
+        restoreStartupPlayback()
+        if settings.checksForUpdates { Task { await checkForUpdate() } }
+    }
+
+    /// While the rest of startup was running the listener could already
+    /// have chosen something on the loaded shelf.
+    func restoreStartupPlayback() {
+        guard queue.isEmpty, progressivePlayer.bookID == nil else { return }
         if let book = bookshelf.books.filter({ $0.hasBookAudio && $0.lastListenedAt != nil })
             .max(by: { ($0.lastListenedAt ?? .distantPast) < ($1.lastListenedAt ?? .distantPast) }),
            let track = book.narrationTracks.first {
@@ -246,7 +254,6 @@ final class AppModel {
             playbackBookSnapshot = book
             start(track, autoplay: false, position: book.listeningPosition)
         }
-        if settings.checksForUpdates { Task { await checkForUpdate() } }
     }
 
     /// macOS kills the bundled engine while it is still marked as downloaded,
@@ -1223,7 +1230,7 @@ final class AppModel {
     /// A draft typed during launch may still be waiting for its first
     /// autosave. Finish it before the termination handler flushes the shelf.
     func saveStartupDraftIfNeeded() async throws {
-        guard !bookshelf.isLoaded, createFlow.state == .editing else { return }
+        guard createFlow.hasPendingStartupEdit, createFlow.state == .editing else { return }
         await bookshelf.load()
         guard await createFlow.saveBeforeReplacing() else {
             throw CocoaError(.fileWriteUnknown, userInfo: [
