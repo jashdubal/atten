@@ -220,13 +220,19 @@ struct RootView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Atten")
-                .attenText(.label)
-                .foregroundStyle(AttenColor.text3)
-                .padding(.horizontal, AttenSpacing.sm)
-                .padding(.top, AttenSpacing.md)
-                .padding(.bottom, AttenSpacing.xxs)
-                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: AttenSpacing.xs) {
+                Image(systemName: "waveform")
+                    .font(.system(size: 19, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text("Atten")
+                    .font(.system(size: 21, weight: .semibold))
+                    .tracking(-0.8)
+            }
+            .foregroundStyle(AttenColor.text1)
+            .padding(.horizontal, AttenSpacing.sm)
+            .padding(.vertical, AttenSpacing.lg)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
 
             ForEach(SidebarItem.primaryItems) { item in
                 SidebarNavigationRow(item: item, isSelected: model.section.workspace == item) {
@@ -246,8 +252,7 @@ struct RootView: View {
         .onMoveCommand(perform: moveSidebarSelection)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Sections")
-        // No background of its own: the system's sidebar material shows
-        // through, which is the only vibrancy the chrome needs.
+        .background(AttenColor.surface1.ignoresSafeArea())
     }
 
     @ViewBuilder private var detail: some View {
@@ -336,6 +341,11 @@ private struct SidebarNavigationRow: View {
                     .font(AttenTypography.callout)
                     .lineLimit(1)
                 Spacer(minLength: 0)
+                if isSelected {
+                    Circle()
+                        .frame(width: 5, height: 5)
+                        .accessibilityHidden(true)
+                }
             }
             .foregroundStyle(isSelected ? AttenColor.textPrimary : AttenColor.textSecondary)
             .padding(.horizontal, AttenSpacing.sm)
@@ -360,10 +370,8 @@ private struct SidebarNavigationRow: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    /// Selection is a faint tint and nothing more: chrome carries no colour
-    /// of its own. Keyboard focus keeps its own outline.
     private var background: Color {
-        if isSelected { return AttenColor.textPrimary.opacity(AttenState.hoverFill) }
+        if isSelected { return AttenColor.textPrimary.opacity(0.11) }
         return isHovering ? AttenColor.textPrimary.opacity(AttenState.hoverFill / 2) : .clear
     }
 

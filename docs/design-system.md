@@ -179,6 +179,13 @@ grayscale print with a native title. Hide the printed title at thumbnail
 sizes and keep the accessible book name in the caption. The action menu
 belongs beside that caption so it never covers a title or a warning.
 
+## Mac navigation
+
+Pair the Atten name with a static waveform. Reserve a trailing dot and
+a stronger neutral fill for the current section. Hover changes the fill
+only. Keyboard focus keeps its own outline. Keep the queue at the foot
+of the sidebar and use the native split view for sizing and collapse.
+
 ## Mac listening surfaces
 
 The player uses the Library's artwork and stable jacket key. Keep the
