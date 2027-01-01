@@ -172,9 +172,10 @@ final class LibraryStartupTests: XCTestCase {
         XCTAssertEqual(app.activeAudioURL, book.audioURL)
         let chosen = PlaybackTrack(url: try ListeningTests.silentAudio(seconds: 4, in: root))
         app.play(tracks: [chosen], autoplay: false)
-        defer { app.closePlayer() }
         app.restoreStartupPlayback()
         XCTAssertEqual(app.activeAudioURL, chosen.url)
+        app.closePlayer()
+        try await app.bookshelf.flushPersistence()
     }
 
     private func makeShelf() -> BookshelfModel {

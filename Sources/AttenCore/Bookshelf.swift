@@ -142,6 +142,35 @@ public enum NarrationState: String, Codable, Sendable {
     case unprepared, preparing, interrupted, failed, finalizing, ready
 }
 
+/// A position within one spoken chapter. Temporary segment paths and the
+/// absolute time in a partially generated timeline do not survive a restart.
+public struct NarrationPlace: Codable, Equatable, Sendable {
+    public let chapterID: UUID
+    public let position: TimeInterval
+    public let savedAt: Date
+    private let voiceID: String
+    private let start: TimeInterval
+    private let duration: TimeInterval
+    private let textHash: String
+
+    public init(chapterID: UUID, voiceID: String, segment: TimedSegment, position: TimeInterval) {
+        self.chapterID = chapterID
+        self.voiceID = voiceID
+        self.position = position
+        savedAt = Date()
+        start = segment.start
+        duration = segment.duration
+        textHash = ContentHash.of(segment.text)
+    }
+
+    public func matches(_ segment: TimedSegment, voiceID: String) -> Bool {
+        self.voiceID == voiceID && start >= 0 && duration > 0
+            && abs(start - segment.start) < 0.001 && abs(duration - segment.duration) < 0.001
+            && position >= segment.start && position <= segment.start + segment.duration
+            && textHash == ContentHash.of(segment.text)
+    }
+}
+
 public struct BookRecord: Codable, Identifiable, Equatable, Sendable {
     public var id: UUID
     public var title: String
@@ -174,6 +203,9 @@ public struct BookRecord: Codable, Identifiable, Equatable, Sendable {
     public var narrationState: NarrationState = .unprepared
     public var narrationFailure: String?
     public var needsPreparation: Bool = false
+    /// Only for a first narration. A replacement still belongs to the
+    /// existing recording until the new audio has been committed.
+    public var pendingPlace: NarrationPlace?
     public var listeningPosition: Double = 0
     public var lastListenedAt: Date?
     /// Previous complete recording remains playable while replacement checkpoints are built.
@@ -282,6 +314,7 @@ public struct BookRecord: Codable, Identifiable, Equatable, Sendable {
         narrationFailure = try? container.decode(String.self, forKey: .narrationFailure)
         needsPreparation = (try? container.decode(Bool.self, forKey: .needsPreparation)) ?? false
         listeningPosition = max(0, (try? container.decode(Double.self, forKey: .listeningPosition)) ?? 0)
+        pendingPlace = try? container.decode(NarrationPlace.self, forKey: .pendingPlace)
         lastListenedAt = try? container.decode(Date.self, forKey: .lastListenedAt)
         previousChapters = try? container.decode([BookChapter].self, forKey: .previousChapters)
         contentHash = try? container.decode(String.self, forKey: .contentHash)

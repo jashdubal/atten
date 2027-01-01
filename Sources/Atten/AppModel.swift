@@ -133,7 +133,7 @@ final class AppModel {
                 // Catching up at the finish means every word has been heard:
                 // the recording waits at its start rather than playing on
                 // from its last frame.
-                let heardAll = progressivePlayer.state == .catchingUp
+                let heardAll = progressivePlayer.state == .catchingUp && !run.withheldAudio
                 let followed = queue.isEmpty && (progressivePlayer.state != .idle || section == .nowPlaying)
                 // A resumed generation can start several chapters into the book.
                 let timeline = progressivePlayer.timeline
@@ -147,7 +147,7 @@ final class AppModel {
                     }
                     play(
                         tracks: book.narrationTracks, atPosition: heardAll ? 0 : position,
-                        autoplay: handoff.wasPlaying && !heardAll
+                        autoplay: handoff.wasPlaying && !heardAll && !run.withheldAudio
                     )
                     saveListeningPosition()
                 }
@@ -161,7 +161,17 @@ final class AppModel {
             self?.progressivePlayer.checkpoint(bookID: bookID, chapter: chapter, file: file)
         }
         self.bookshelf.onSegmentReady = { [weak self] bookID, chapterIndex, segment in
-            self?.progressivePlayer.receive(bookID: bookID, chapterIndex: chapterIndex, segment: segment)
+            guard let self else { return }
+            progressivePlayer.receive(bookID: bookID, chapterIndex: chapterIndex, segment: segment)
+            if let book = bookshelf.book(id: bookID), book.pendingPlace != nil {
+                progressivePlayer.restorePlace(in: book, from: progressivePlayer.timeline.placed.suffix(1))
+            }
+        }
+        self.bookshelf.onSavedChapters = { [weak self] book, saved in
+            self?.progressivePlayer.restore(book, saved: saved) ?? false
+        }
+        self.bookshelf.currentPlace = { [weak self] book in
+            self?.progressivePlayer.place(in: book)
         }
         self.bookshelf.onNarrationEnded = { [weak self] id in
             guard let self, progressivePlayer.bookID == id else { return }
@@ -1240,6 +1250,7 @@ final class AppModel {
     }
 
     func prepareForTermination() {
+        bookshelf.rememberProgressivePosition()
         cancelGeneration()
         stopPlayback()
         progressivePlayer.stop()
