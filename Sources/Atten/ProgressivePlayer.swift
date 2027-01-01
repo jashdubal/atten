@@ -81,6 +81,50 @@ final class ProgressivePlayer {
     private var scheduleID = UUID()
     private var checkpoints: [Int: URL] = [:]
 
+    func place(in book: BookRecord) -> NarrationPlace? {
+        let time = currentTime
+        guard bookID == book.id, state != .idle, let index = timeline.index(at: time) else { return nil }
+        let entry = timeline.placed[index]
+        guard book.chapters.indices.contains(entry.chapterIndex) else { return nil }
+        let offset = entry.timing.start + min(time - entry.start, entry.timing.duration)
+        guard offset.isFinite, offset >= entry.timing.start else { return nil }
+        return NarrationPlace(chapterID: book.chapters[entry.chapterIndex].id, voiceID: book.voiceID,
+                              segment: entry.timing, position: offset)
+    }
+
+    func restorePlace(in book: BookRecord, from entries: ArraySlice<ProgressiveTimeline.Placed>) {
+        guard bookID == book.id, state == .idle, book.audioPath == nil, book.previousChapters == nil,
+              let place = book.pendingPlace,
+              let entry = entries.first(where: {
+                  book.chapters.indices.contains($0.chapterIndex)
+                      && book.chapters[$0.chapterIndex].id == place.chapterID
+                      && place.matches($0.timing, voiceID: book.voiceID)
+              }) else { return }
+        seek(to: entry.start + (place.position - entry.timing.start))
+    }
+
+    func restore(_ book: BookRecord, saved: SavedChapters) -> Bool {
+        guard let first = saved.timeline.placed.first else { return false }
+        let count = timeline.placed.count
+        if bookID == nil {
+            guard first.chapterIndex == 0 else { return false }
+            bookID = book.id
+            timeline = saved.timeline
+        } else {
+            guard bookID == book.id, let last = timeline.placed.last,
+                  first.chapterIndex == last.chapterIndex + 1 else { return false }
+            for entry in saved.timeline.placed {
+                timeline.append(chapterIndex: entry.chapterIndex, url: entry.url, timing: entry.timing)
+            }
+        }
+        checkpoints.merge(saved.files) { _, new in new }
+        duration = timeline.duration
+        restorePlace(in: book, from: timeline.placed[count...])
+        if state == .playing { fillQueue() }
+        if state == .catchingUp { play() }
+        return true
+    }
+
     func checkpoint(bookID: UUID, chapter: Int, file: URL) {
         guard self.bookID == bookID else { return }
         checkpoints[chapter] = file
@@ -100,13 +144,7 @@ final class ProgressivePlayer {
             reset()
             self.bookID = bookID
         }
-        if format == nil {
-            let fileFormat = file.processingFormat
-            format = fileFormat
-            engine.attach(node)
-            engine.connect(node, to: engine.mainMixerNode, format: fileFormat)
-            engine.prepare()
-        }
+        if format == nil && timeline.placed.isEmpty { configure(file.processingFormat) }
         timeline.append(chapterIndex: chapterIndex, url: segment.url, timing: segment.timing)
         duration = timeline.duration
         if state == .playing {
@@ -118,10 +156,30 @@ final class ProgressivePlayer {
         onChange?()
     }
 
+    private func configure(_ fileFormat: AVAudioFormat) {
+        format = fileFormat
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: fileFormat)
+        engine.prepare()
+    }
+
     /// Plays from the current position — the start, if nothing has played
     /// yet, or wherever a pause or a catch-up left off.
     func play() {
         guard bookID != nil, !timeline.placed.isEmpty, state != .playing else { return }
+        // A recovered timeline has no live audio graph until Play. Avoid
+        // opening the output device on the main actor just to restore a pause.
+        if format == nil {
+            guard let url = timeline.placed.first?.url,
+                  let file = try? AVAudioFile(forReading: url) else { return }
+            configure(file.processingFormat)
+        }
+        // A missing lookahead file can make the initial seek fail. Retry
+        // the same window on the next Play, never refill from chapter one.
+        if state == .paused && lastScheduledIndex == -1 && scheduled.isEmpty {
+            seek(to: position)
+            guard scheduledFileCount > 0 || position == duration else { return }
+        }
         if !engine.isRunning {
             do { try engine.start() } catch { return }
         }
@@ -160,6 +218,12 @@ final class ProgressivePlayer {
         guard bookID != nil, !timeline.placed.isEmpty else { return }
         let target = min(max(0, time), duration)
         guard let index = timeline.index(at: target) else { return }
+        if format == nil {
+            position = target
+            state = .paused
+            onChange?()
+            return
+        }
         // Resolve the new window before disturbing existing playback.
         var pending: [Source] = []
         var cursor = index

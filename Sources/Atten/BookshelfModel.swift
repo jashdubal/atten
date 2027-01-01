@@ -105,6 +105,7 @@ final class BookshelfModel {
     typealias AudioAssembler = @Sendable ([URL], URL) throws -> BookAudioAssembler.Result
     @ObservationIgnored private let assembleAudio: AudioAssembler
     @ObservationIgnored private let generator: any TTSGenerating
+    @ObservationIgnored private var placeDuringCommit: NarrationPlace?
     @ObservationIgnored private var narrationTask: Task<Void, Never>?
     @ObservationIgnored private var pendingSave: Task<Void, Error>?
     /// Answers with the model a voice still needs, or nil when it can speak
@@ -115,6 +116,8 @@ final class BookshelfModel {
     /// chapter index, segment. Progressive playback during generation (P5)
     /// attaches here.
     @ObservationIgnored var onChapterCheckpoint: ((UUID, Int, URL) -> Void)?
+    @ObservationIgnored var onSavedChapters: ((BookRecord, SavedChapters) -> Bool)?
+    @ObservationIgnored var currentPlace: ((BookRecord) -> NarrationPlace?)?
     @ObservationIgnored var onSegmentReady: ((UUID, Int, SegmentReady) -> Void)?
     /// Called once a narration has been published as one recording.
     @ObservationIgnored var onNarrationFinished: ((NarrationRun) -> Void)?
@@ -158,6 +161,7 @@ final class BookshelfModel {
         let words: Int
         let audioSeconds: TimeInterval
         let wallSeconds: TimeInterval
+        var withheldAudio = false
     }
 
     var isNarrating: Bool { progress != nil }
@@ -503,6 +507,11 @@ final class BookshelfModel {
                 updated.chapters = updated.chapters.map { BookChapter(title: $0.title, text: $0.text) }
                 (updated.pronunciations, updated.pauseLength) = spoken
             }
+            if updated.pendingPlace != nil,
+               updated.voiceID != books[existingIndex].voiceID || updated.contentHash != books[existingIndex].contentHash
+                || updated.chapters.map(\.id) != books[existingIndex].chapters.map(\.id) {
+                updated.pendingPlace = nil
+            }
             books[existingIndex] = updated
             draft = updated
         } else {
@@ -590,7 +599,14 @@ final class BookshelfModel {
                 let started = Date()
                 var generatedWords = 0
                 var generatedSeconds = 0.0
-                for index in pending {
+                // Interleave existing checkpoints with regenerated chapters.
+                // Once a gap cannot be verified, never play past it.
+                let restoring = book.pendingPlace != nil && book.audioPath == nil && book.previousChapters == nil
+                var publish = true
+                if restoring {
+                    publish = try await restoreChapters(book, in: 0..<(pending.first ?? book.chapters.count))
+                }
+                for (slot, index) in pending.enumerated() {
                     try Task.checkCancellation()
                     // Pausing waits for a chapter boundary, so every chapter
                     // finished so far is kept.
@@ -642,7 +658,7 @@ final class BookshelfModel {
                             let segment = SegmentReady(url: spoken.url, timing: pronounced.restore(spoken.timing))
                             segments.append(segment.timing.estimatingMissingWords())
                             progress?.spokenWords += segment.timing.text.split(whereSeparator: \.isWhitespace).count
-                            onSegmentReady?(bookID, index, segment)
+                            if publish { onSegmentReady?(bookID, index, segment) }
                         case let .completed(url): audioURL = url
                         case .failed, .progress: break
                         }
@@ -650,6 +666,9 @@ final class BookshelfModel {
                     try Task.checkCancellation()
                     guard let audioURL else { throw BackendError.malformedResponse }
                     if segments.isEmpty {
+                        // A generator may return only the finished file. Do
+                        // not publish later chapters past the silent gap.
+                        if restoring { publish = false }
                         let audio = try AVAudioFile(forReading: audioURL)
                         segments = [TimedSegment(index: 0, text: chapter.text, start: 0,
                             duration: Double(audio.length) / audio.processingFormat.sampleRate, words: [])
@@ -668,7 +687,11 @@ final class BookshelfModel {
                     // most the one that was in flight.
                     checkpointed = true
                     try await saveNow()
-                    onChapterCheckpoint?(bookID, index, audioURL)
+                    if publish { onChapterCheckpoint?(bookID, index, audioURL) }
+                    if restoring && publish {
+                        let next = slot + 1 < pending.count ? pending[slot + 1] : book.chapters.count
+                        publish = try await restoreChapters(book, in: (index + 1)..<next)
+                    }
                     try? FileManager.default.removeItem(at: segmentsDirectory)
                 }
                 try Task.checkCancellation()
@@ -677,7 +700,8 @@ final class BookshelfModel {
                     voiceID: book.voiceID,
                     words: generatedWords,
                     audioSeconds: generatedSeconds,
-                    wallSeconds: Date().timeIntervalSince(started)
+                    wallSeconds: Date().timeIntervalSince(started),
+                    withheldAudio: !publish
                 )
                 guard let snapshot = self.book(id: bookID), snapshot.isFullyNarrated else { return }
                 setNarrationState(.finalizing, for: bookID)
@@ -705,17 +729,29 @@ final class BookshelfModel {
                 guard result.ranges.count == snapshot.chapters.count else { throw CocoaError(.fileReadCorruptFile) }
                 guard let position = books.firstIndex(where: { $0.id == bookID }) else { return }
                 let previous = books[position]
+                // Take the latest verified choice, including a rewind after Resume.
+                let resumePlace = restoring ? currentPlace?(previous) : nil
                 books[position].audioPath = result.url.path
                 books[position].previousChapters = nil
                 books[position].needsPreparation = false
                 books[position].narrationState = .ready
                 books[position].narrationFailure = nil
                 books[position].listeningPosition = 0
+                if let place = resumePlace,
+                   let chapter = previous.chapters.firstIndex(where: { $0.id == place.chapterID }) {
+                    let (start, end) = result.ranges[chapter]
+                    if start + place.position <= end {
+                        books[position].listeningPosition = start + place.position
+                        books[position].lastListenedAt = previous.pendingPlace?.savedAt
+                    }
+                }
+                books[position].pendingPlace = nil
                 for index in books[position].chapters.indices {
                     books[position].chapters[index].audioPath = result.url.path
                     books[position].chapters[index].startTime = result.ranges[index].0
                     books[position].chapters[index].endTime = result.ranges[index].1
                 }
+                defer { placeDuringCommit = nil }
                 do { try await saveNow() }
                 catch {
                     if let index = books.firstIndex(where: { $0.id == bookID }) {
@@ -724,12 +760,24 @@ final class BookshelfModel {
                         books[index].previousChapters = previous.previousChapters
                         books[index].needsPreparation = previous.needsPreparation
                         books[index].listeningPosition = previous.listeningPosition
+                        books[index].lastListenedAt = previous.lastListenedAt
+                        if previous.audioPath == nil {
+                            books[index].pendingPlace = placeDuringCommit ?? resumePlace ?? previous.pendingPlace
+                        }
                     }
                     Self.removeRecording(at: result.url)
                     throw error
                 }
                 committed = true
                 updatePositions { await $0.forget(bookID) }
+                if let place = placeDuringCommit, previous.audioPath == nil,
+                   let chapter = previous.chapters.firstIndex(where: { $0.id == place.chapterID }) {
+                    let (start, end) = result.ranges[chapter]
+                    if start + place.position <= end {
+                        saveListeningPosition(start + place.position, for: bookID)
+                        persist()
+                    }
+                }
                 let obsolete = snapshot.chapters.compactMap(\.audioURL) + [previous.audioURL].compactMap { $0 }
                 for url in Set(obsolete) where url != result.url {
                     retiredAudio.insert(url)
@@ -751,6 +799,33 @@ final class BookshelfModel {
                 narrationErrorMessage = error.localizedDescription
                 errorMessage = narrationErrorMessage
             }
+        }
+    }
+
+    func restoreChapters(_ book: BookRecord, in range: Range<Int>) async throws -> Bool {
+        guard !range.isEmpty else { return true }
+        try Task.checkCancellation()
+        let task = Task.detached(priority: .userInitiated) { SavedChapters(book, in: range) }
+        let saved = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        try Task.checkCancellation()
+        guard !saved.files.isEmpty, onSavedChapters?(book, saved) == true else { return false }
+        return saved.files.count == range.count
+    }
+
+    func rememberProgressivePosition() {
+        guard let id = narratingBookID, let index = books.firstIndex(where: { $0.id == id }),
+              books[index].previousChapters == nil, let place = currentPlace?(books[index]) else { return }
+        if books[index].audioPath == nil {
+            books[index].pendingPlace = place
+            persist()
+        } else if books[index].narrationState == .ready {
+            // The final write is in flight. Never enqueue a second snapshot
+            // referencing the new file until that transaction succeeds.
+            placeDuringCommit = place
         }
     }
 
@@ -920,6 +995,7 @@ final class BookshelfModel {
         let before = books[index]
         change(&books[index])
         guard books[index] != before else { return }
+        books[index].pendingPlace = nil
         if before.narratedCount > 0 || before.hasBookAudio {
             if before.hasBookAudio, books[index].previousChapters == nil {
                 books[index].previousChapters = before.chapters
@@ -1082,6 +1158,7 @@ final class BookshelfModel {
         books[index].needsPreparation = false
         books[index].narrationState = .unprepared
         books[index].narrationFailure = nil
+        books[index].pendingPlace = nil
         books[index].listeningPosition = 0
         books[index].lastListenedAt = nil
         updatePositions { await $0.forget(bookID) }
